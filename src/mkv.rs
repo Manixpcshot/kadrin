@@ -168,7 +168,9 @@ mod tests {
         let bytes = output.into_inner();
         assert_eq!(&bytes[0..4], &[0x1A, 0x45, 0xDF, 0xA3]);
         assert!(bytes.windows(8).any(|window| window == b"matroska"));
-        assert!(bytes.windows(b"V_MJPEG".len()).any(|window| window == b"V_MJPEG"));
+        assert!(bytes
+            .windows(b"V_MJPEG".len())
+            .any(|window| window == b"V_MJPEG"));
         assert!(bytes
             .windows(4)
             .any(|window| window == [0x1F, 0x43, 0xB6, 0x75]));
