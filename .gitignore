@@ -1,0 +1,4 @@
+/target/
+*.mp4.partial
+.DS_Store
+Thumbs.db
