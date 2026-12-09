@@ -455,6 +455,7 @@ impl KadrinApp {
                 let available_width = ui.available_width();
                 let settings_width = 304.0;
                 let preview_width = (available_width - settings_width - 14.0).max(360.0);
+                let recording = self.is_recording();
                 ui.horizontal_top(|ui| {
                     ui.set_width(available_width);
                     show_preview_card(ui, preview_width, self.monitors.get(self.selected_monitor));
@@ -467,7 +468,7 @@ impl KadrinApp {
                         &mut self.output_dir,
                         &mut self.output_format,
                         &mut self.halo_enabled,
-                        self.is_recording(),
+                        recording,
                         &mut self.error,
                     );
                 });
@@ -475,7 +476,7 @@ impl KadrinApp {
                 ui.add_space(14.0);
                 let recording_action = show_recording_card(
                     ui,
-                    self.is_recording(),
+                    recording,
                     self.is_finalizing(),
                     self.started_at,
                     self.stopped_at,
@@ -1066,7 +1067,7 @@ fn error_banner(ui: &mut egui::Ui, message: &str) {
     egui::Frame::none()
         .fill(DANGER_SOFT)
         .stroke(Stroke::new(
-            1.0,
+            1.0_f32,
             Color32::from_rgba_unmultiplied(251, 113, 133, 70),
         ))
         .rounding(Rounding::same(12.0))
@@ -1085,7 +1086,7 @@ fn status_pill(ui: &mut egui::Ui, label: &str, color: Color32) {
             24,
         ))
         .stroke(Stroke::new(
-            1.0,
+            1.0_f32,
             Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 70),
         ))
         .rounding(Rounding::same(20.0))
