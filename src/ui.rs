@@ -40,7 +40,10 @@ struct ActiveRecording {
 enum UpdateDialog {
     Hidden,
     Available(ReleaseInfo),
-    Downloading { downloaded: u64, total: u64 },
+    Downloading {
+        downloaded: u64,
+        total: u64,
+    },
     Failed {
         release: ReleaseInfo,
         message: String,
