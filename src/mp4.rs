@@ -332,8 +332,8 @@ mod tests {
         assert_eq!(&bytes[4..8], b"ftyp");
 
         let mdat_start = 28;
+        assert_eq!(&bytes[mdat_start..mdat_start + 4], &1u32.to_be_bytes());
         assert_eq!(&bytes[mdat_start + 4..mdat_start + 8], b"mdat");
-        assert_eq!(u64::from_be_bytes(bytes[mdat_start..mdat_start + 8].try_into().unwrap()), 1);
         let mdat_size = u64::from_be_bytes(
             bytes[mdat_start + 8..mdat_start + 16].try_into().unwrap(),
         );
