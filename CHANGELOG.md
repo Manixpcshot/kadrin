@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.1 — 2026-12-09
 
 ### Fixed
 
@@ -8,6 +8,10 @@
   documented default) instead of silently taking a minor version.
 - The changelog sections are back in descending order, so the newest entry sits
   at the top.
+
+## Unreleased
+
+_Nothing yet — add bullets here and the next push to main publishes a release._
 
 ## 0.5.0 — 2026-12-09
 
