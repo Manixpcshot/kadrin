@@ -20,6 +20,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
@@ -28,16 +30,34 @@ jobs:
         run: cargo fmt --all
 
       - name: Commit formatting
+        id: formatting
         if: github.event_name == 'pull_request'
         run: |
-          git config user.name "Kadrin CI"
-          git config user.email "kadrin-ci@users.noreply.github.com"
-          git add src Cargo.toml
-          git diff --cached --quiet
+          git config user.name "Kadrin CI" *> formatting.log
+          git config user.email "kadrin-ci@users.noreply.github.com" *>> formatting.log
+          git add src Cargo.toml *>> formatting.log
+          git diff --cached --quiet *>> formatting.log
           if ($LASTEXITCODE -ne 0) {
-            git commit -m "Apply rustfmt"
-            git push origin HEAD:${{ github.head_ref }}
+            git commit -m "Apply rustfmt" *>> formatting.log
+            if ($LASTEXITCODE -ne 0) { Get-Content formatting.log; exit $LASTEXITCODE }
+            git push origin "HEAD:refs/heads/${{ github.head_ref }}" *>> formatting.log
+            if ($LASTEXITCODE -ne 0) { Get-Content formatting.log; exit $LASTEXITCODE }
           }
+          Get-Content formatting.log
+
+      - name: Publish formatting diagnostics
+        if: always() && steps.formatting.outcome == 'failure'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const body = fs.readFileSync('formatting.log', 'utf8').slice(-60000);
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: `Formatting diagnostics ${context.runId}`,
+              body: body || 'Formatting commit failed without producing a log.'
+            });
 
       - name: Run Clippy
         id: clippy
