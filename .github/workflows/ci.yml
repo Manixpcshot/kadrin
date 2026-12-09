@@ -7,8 +7,9 @@ on:
   workflow_dispatch:
 
 # CI validates pull requests; publishing is handled by release.yml on main.
+# `contents: write` is still required by the rustfmt auto-commit step below.
 permissions:
-  contents: read
+  contents: write
   issues: write
 
 concurrency:
@@ -30,18 +31,14 @@ jobs:
       - name: Apply Rust formatting
         run: cargo fmt --all
 
-      - name: Commit formatting
-        if: github.event_name == 'pull_request'
+      # Formatting is reported, never committed: a bot commit here would race
+      # with other workflows and can be rejected by branch rules.
+      - name: Verify formatting
         run: |
-          git config user.name "Kadrin CI"
-          git config user.email "kadrin-ci@users.noreply.github.com"
-          git add src Cargo.toml
-          git diff --cached --quiet
+          git diff --exit-code -- src Cargo.toml
           if ($LASTEXITCODE -ne 0) {
-            git commit -m "Apply rustfmt"
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            git push origin "HEAD:refs/heads/${{ github.head_ref }}"
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Write-Output "Rust sources are not rustfmt-clean. Run: cargo fmt --all"
+            exit 1
           }
 
       - name: Run Clippy
