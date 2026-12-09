@@ -204,14 +204,15 @@ impl KadrinApp {
             );
 
             ui.add_space(14.0);
-            if let Some(active) = &self.active_recording {
+            if self.is_recording() {
+                let stop_requested = self.is_finalizing();
                 ui.vertical_centered(|ui| {
                     let elapsed = self
                         .stopped_at
                         .unwrap_or_else(Instant::now)
                         .duration_since(self.started_at.unwrap_or_else(Instant::now));
                     ui.label(RichText::new(format_timer(elapsed)).size(38.0).monospace());
-                    if active.stop_requested {
+                    if stop_requested {
                         ui.label(RichText::new("Finalizing MP4…").color(Color32::from_rgb(94, 234, 212)));
                     } else {
                         ui.label(format!("Recording · {} frames", self.frame_count));
@@ -224,7 +225,7 @@ impl KadrinApp {
                     )
                     .min_size(egui::vec2(210.0, 40.0))
                     .fill(Color32::from_rgb(190, 55, 70));
-                    if ui.add_enabled(!active.stop_requested, button).clicked() {
+                    if ui.add_enabled(!stop_requested, button).clicked() {
                         self.stop_recording();
                     }
                 });
