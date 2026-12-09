@@ -239,7 +239,7 @@ fn powershell_quote(path: &Path) -> String {
 
 fn config_path() -> PathBuf {
     dirs::config_dir()
-        .unwrap_or_else(|| std::env::temp_dir())
+        .unwrap_or_else(std::env::temp_dir)
         .join("Kadrin")
         .join(CONFIG_FILE)
 }

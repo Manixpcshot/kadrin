@@ -171,7 +171,7 @@ mod tests {
         assert!(bytes.windows(8).any(|window| window == b"V_MJPEG"));
         assert!(bytes
             .windows(4)
-            .any(|window| window == &[0x1F, 0x43, 0xB6, 0x75]));
+            .any(|window| window == [0x1F, 0x43, 0xB6, 0x75]));
         assert_eq!(
             bytes
                 .windows(b"first-jpeg-frame".len())

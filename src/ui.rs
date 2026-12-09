@@ -40,11 +40,7 @@ struct ActiveRecording {
 enum UpdateDialog {
     Hidden,
     Available(ReleaseInfo),
-    Downloading {
-        release: ReleaseInfo,
-        downloaded: u64,
-        total: u64,
-    },
+    Downloading { downloaded: u64, total: u64 },
     Failed {
         release: ReleaseInfo,
         message: String,
@@ -198,7 +194,6 @@ impl KadrinApp {
         let (events_tx, events_rx) = mpsc::channel();
         update::spawn_update_download(release.clone(), events_tx);
         self.update_dialog = UpdateDialog::Downloading {
-            release,
             downloaded: 0,
             total,
         };
