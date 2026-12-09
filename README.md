@@ -2,7 +2,7 @@
 
 **کادرین** یک ضبط‌کنندهٔ صفحهٔ سبک برای ویندوز است که با Rust ساخته شده است. برای آموزش، دمو و ضبط کار با نرم‌افزارها طراحی شده: نمایشگر را انتخاب کنید، محل ذخیره را تعیین کنید و ضبط را 시작 کنید.
 
-Kadrin is a lightweight Windows screen recorder written in Rust. It focuses on a quick workflow: choose a display and output folder, select MP4 or MKV, and start recording.
+Kadrin is a lightweight Windows screen recorder written in Rust. It focuses on a quick workflow: choose a display and output folder, select MP4 or MKV, and start recording. The native studio interface keeps the controls clear and the recording state visible without requiring HTML, React, or a browser runtime.
 
 ## Features — قابلیت‌ها
 
@@ -15,6 +15,7 @@ Kadrin is a lightweight Windows screen recorder written in Rust. It focuses on a
 - Update dialog with **Update now**, **Later**, and **Ignore this version**.
 - SHA-256 verification for downloaded updates when GitHub provides a digest.
 - Native folder picker and one-click access to the output folder.
+- Modern dark studio interface with a sidebar, display preview, settings cards, and a prominent capture timer.
 - Video-only recording; audio capture is planned for a later release.
 
 ## Use — روش استفاده
@@ -72,6 +73,6 @@ The GitHub Actions workflow runs formatting, Clippy, tests, a real executable sm
 - `src/ui.rs` — native egui interface, recording state, and update dialog.
 - `.github/workflows/ci.yml` — Windows validation, smoke test, and executable artifact.
 
-## v0.2.0 scope — محدودهٔ نسخهٔ ۰٫۲٫۰
+## v0.3.0 scope — محدودهٔ نسخهٔ ۰٫۳٫۰
 
-This release adds MKV output and the automatic updater while keeping the application self-contained. H.264, microphone/system audio, pause/resume, region capture, and configurable quality remain candidates for later versions.
+This release focuses on a polished native UI: a modern dark theme, clearer recording states, better settings hierarchy, and redesigned update feedback. H.264, microphone/system audio, pause/resume, region capture, and configurable quality remain candidates for later versions.
