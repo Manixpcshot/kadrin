@@ -62,7 +62,10 @@ struct ActiveRecording {
 enum UpdateDialog {
     Hidden,
     Available(ReleaseInfo),
-    Downloading { downloaded: u64, total: u64 },
+    Downloading {
+        downloaded: u64,
+        total: u64,
+    },
     Failed {
         release: ReleaseInfo,
         message: String,
@@ -162,7 +165,8 @@ impl KadrinApp {
             return;
         };
         if !self.output_dir.is_dir() {
-            self.error = Some("The output folder does not exist. Choose another folder.".to_string());
+            self.error =
+                Some("The output folder does not exist. Choose another folder.".to_string());
             return;
         }
 
@@ -517,7 +521,11 @@ impl KadrinApp {
                         update_icon(ui, ACCENT, ACCENT_SOFT);
                         ui.add_space(14.0);
                         ui.vertical(|ui| {
-                            ui.label(RichText::new("A fresh version is ready").size(23.0).strong());
+                            ui.label(
+                                RichText::new("A fresh version is ready")
+                                    .size(23.0)
+                                    .strong(),
+                            );
                             ui.label(
                                 RichText::new(format!(
                                     "Kadrin {} is available · you are on v{}",
@@ -599,7 +607,11 @@ impl KadrinApp {
                         update_icon(ui, DANGER, DANGER_SOFT);
                         ui.add_space(14.0);
                         ui.vertical(|ui| {
-                            ui.label(RichText::new("Update could not be installed").size(22.0).strong());
+                            ui.label(
+                                RichText::new("Update could not be installed")
+                                    .size(22.0)
+                                    .strong(),
+                            );
                             ui.label(RichText::new(message).color(DANGER));
                         });
                     });
@@ -705,16 +717,26 @@ fn show_preview_card(ui: &mut egui::Ui, width: f32, monitor: Option<&Monitor>) {
                 ui.label(RichText::new("Display preview").strong());
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     ui.label(
-                        RichText::new(if monitor.is_some() { "Connected" } else { "No display" })
-                            .small()
-                            .color(if monitor.is_some() { SUCCESS } else { DANGER }),
+                        RichText::new(if monitor.is_some() {
+                            "Connected"
+                        } else {
+                            "No display"
+                        })
+                        .small()
+                        .color(if monitor.is_some() {
+                            SUCCESS
+                        } else {
+                            DANGER
+                        }),
                     );
                 });
             });
             ui.add_space(12.0);
             let preview_height = 224.0;
-            let (rect, _) =
-                ui.allocate_exact_size(Vec2::new(ui.available_width(), preview_height), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(
+                Vec2::new(ui.available_width(), preview_height),
+                Sense::hover(),
+            );
             let painter = ui.painter();
             painter.rect_filled(rect, Rounding::same(14.0), PREVIEW_BACKGROUND);
             painter.rect_stroke(
@@ -750,11 +772,7 @@ fn show_preview_card(ui: &mut egui::Ui, width: f32, monitor: Option<&Monitor>) {
                 Rounding::same(8.0),
                 Color32::from_rgba_unmultiplied(45, 212, 191, 18),
             );
-            painter.rect_stroke(
-                monitor_rect,
-                Rounding::same(8.0),
-                Stroke::new(2.0, ACCENT),
-            );
+            painter.rect_stroke(monitor_rect, Rounding::same(8.0), Stroke::new(2.0, ACCENT));
             painter.line_segment(
                 [
                     Pos2::new(center.x, monitor_rect.bottom()),
@@ -885,7 +903,10 @@ fn show_settings_card(
                             );
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            if ui.add_enabled(!recording, egui::Button::new("Change")).clicked() {
+                            if ui
+                                .add_enabled(!recording, egui::Button::new("Change"))
+                                .clicked()
+                            {
                                 if let Some(path) = rfd::FileDialog::new()
                                     .set_title("Choose where Kadrin saves recordings")
                                     .pick_folder()
@@ -966,7 +987,9 @@ fn show_recording_card(
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if recording {
                         let button = egui::Button::new(
-                            RichText::new("Stop recording").strong().color(Color32::WHITE),
+                            RichText::new("Stop recording")
+                                .strong()
+                                .color(Color32::WHITE),
                         )
                         .min_size(Vec2::new(196.0, 48.0))
                         .rounding(Rounding::same(13.0))
@@ -977,7 +1000,9 @@ fn show_recording_card(
                         }
                     } else {
                         let button = egui::Button::new(
-                            RichText::new("Start recording").strong().color(Color32::WHITE),
+                            RichText::new("Start recording")
+                                .strong()
+                                .color(Color32::WHITE),
                         )
                         .min_size(Vec2::new(196.0, 48.0))
                         .rounding(Rounding::same(13.0))
@@ -1000,11 +1025,8 @@ fn show_recent_recording(ui: &mut egui::Ui, path: &std::path::Path) {
         .inner_margin(Margin::symmetric(16.0, 12.0))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.painter().circle_filled(
-                    Pos2::new(22.0, ui.cursor().min.y + 14.0),
-                    5.0,
-                    SUCCESS,
-                );
+                ui.painter()
+                    .circle_filled(Pos2::new(22.0, ui.cursor().min.y + 14.0), 5.0, SUCCESS);
                 ui.add_space(14.0);
                 ui.vertical(|ui| {
                     ui.label(RichText::new("Last recording").strong());
@@ -1030,7 +1052,10 @@ fn show_recent_recording(ui: &mut egui::Ui, path: &std::path::Path) {
 fn error_banner(ui: &mut egui::Ui, message: &str) {
     egui::Frame::new()
         .fill(DANGER_SOFT)
-        .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(251, 113, 133, 70)))
+        .stroke(Stroke::new(
+            1.0,
+            Color32::from_rgba_unmultiplied(251, 113, 133, 70),
+        ))
         .rounding(Rounding::same(12.0))
         .inner_margin(Margin::symmetric(14.0, 11.0))
         .show(ui, |ui| {
@@ -1040,8 +1065,16 @@ fn error_banner(ui: &mut egui::Ui, message: &str) {
 
 fn status_pill(ui: &mut egui::Ui, label: &str, color: Color32) {
     egui::Frame::new()
-        .fill(Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 24))
-        .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 70)))
+        .fill(Color32::from_rgba_unmultiplied(
+            color.r(),
+            color.g(),
+            color.b(),
+            24,
+        ))
+        .stroke(Stroke::new(
+            1.0,
+            Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), 70),
+        ))
         .rounding(Rounding::same(20.0))
         .inner_margin(Margin::symmetric(12.0, 5.0))
         .show(ui, |ui| {
@@ -1060,10 +1093,20 @@ fn preview_badge(ui: &mut egui::Ui, label: &str) {
         });
 }
 
-fn format_button(ui: &mut egui::Ui, title: &str, subtitle: &str, selected: bool, enabled: bool) -> bool {
+fn format_button(
+    ui: &mut egui::Ui,
+    title: &str,
+    subtitle: &str,
+    selected: bool,
+    enabled: bool,
+) -> bool {
     let width = (ui.available_width() - 8.0) / 2.0;
     let (rect, response) = ui.allocate_exact_size(Vec2::new(width, 58.0), Sense::click());
-    let fill = if selected { ACCENT_SOFT } else { PREVIEW_BACKGROUND };
+    let fill = if selected {
+        ACCENT_SOFT
+    } else {
+        PREVIEW_BACKGROUND
+    };
     let stroke = if selected { ACCENT } else { BORDER };
     ui.painter().rect_filled(rect, Rounding::same(11.0), fill);
     ui.painter()
@@ -1085,7 +1128,13 @@ fn format_button(ui: &mut egui::Ui, title: &str, subtitle: &str, selected: bool,
     response.clicked() && enabled
 }
 
-fn toggle_row(ui: &mut egui::Ui, title: &str, subtitle: &str, value: &mut bool, enabled: bool) -> bool {
+fn toggle_row(
+    ui: &mut egui::Ui,
+    title: &str,
+    subtitle: &str,
+    value: &mut bool,
+    enabled: bool,
+) -> bool {
     let (rect, response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 54.0), Sense::click());
     let painter = ui.painter();
@@ -1110,9 +1159,17 @@ fn toggle_row(ui: &mut egui::Ui, title: &str, subtitle: &str, value: &mut bool, 
         Pos2::new(rect.right() - 56.0, rect.center().y - 12.0),
         Vec2::new(42.0, 24.0),
     );
-    let track = if *value { ACCENT } else { Color32::from_rgb(55, 65, 84) };
+    let track = if *value {
+        ACCENT
+    } else {
+        Color32::from_rgb(55, 65, 84)
+    };
     painter.rect_filled(toggle, Rounding::same(12.0), track);
-    let knob_x = if *value { toggle.right() - 12.0 } else { toggle.left() + 12.0 };
+    let knob_x = if *value {
+        toggle.right() - 12.0
+    } else {
+        toggle.left() + 12.0
+    };
     painter.circle_filled(Pos2::new(knob_x, toggle.center().y), 8.0, Color32::WHITE);
 
     if response.clicked() && enabled {
@@ -1165,7 +1222,11 @@ fn sidebar_label(ui: &mut egui::Ui, label: &str) {
 }
 
 fn sidebar_item(ui: &mut egui::Ui, label: &str, selected: bool) {
-    let fill = if selected { ACCENT_SOFT } else { Color32::TRANSPARENT };
+    let fill = if selected {
+        ACCENT_SOFT
+    } else {
+        Color32::TRANSPARENT
+    };
     let text_color = if selected { ACCENT } else { MUTED };
     ui.add_enabled(
         false,
@@ -1178,8 +1239,7 @@ fn sidebar_item(ui: &mut egui::Ui, label: &str, selected: bool) {
 
 fn paint_logo(ui: &mut egui::Ui, size: f32) {
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
-    ui.painter()
-        .rect_filled(rect, Rounding::same(12.0), ACCENT);
+    ui.painter().rect_filled(rect, Rounding::same(12.0), ACCENT);
     ui.painter().text(
         rect.center(),
         Align2::CENTER_CENTER,
