@@ -134,7 +134,11 @@ fn encode_jpeg(bgra: &[u8], width: i32, height: i32) -> Result<Vec<u8>, jpeg_enc
     let width = width as usize;
     let height = height as usize;
     let mut rgb = vec![0u8; width * height * 3];
-    for (source, destination) in bgra.chunks_exact(4).zip(rgb.chunks_exact_mut(3)) {
+    let (source_chunks, source_remainder) = bgra.as_chunks::<4>();
+    let (destination_chunks, destination_remainder) = rgb.as_chunks_mut::<3>();
+    debug_assert!(source_remainder.is_empty());
+    debug_assert!(destination_remainder.is_empty());
+    for (source, destination) in source_chunks.iter().zip(destination_chunks.iter_mut()) {
         destination[0] = source[2];
         destination[1] = source[1];
         destination[2] = source[0];
