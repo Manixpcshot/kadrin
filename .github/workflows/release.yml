@@ -53,12 +53,24 @@ jobs:
 
       # ── version bump happens BEFORE the build, so the produced exe
       #    reports the version the updater will compare against ──────────
+      - name: Find the published version floor
+        id: floor
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = gh release view --json tagName --jq .tagName 2>$null
+          if (-not $tag) { $tag = "" }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          Write-Output "latest published tag: $tag"
+
       - name: Bump version from the changelog
         id: bump
         shell: pwsh
         env:
           REQUESTED_BUMP: ${{ inputs.bump }}
           FORCE_RELEASE: ${{ inputs.force }}
+          KADRIN_VERSION_FLOOR: ${{ steps.floor.outputs.tag }}
         run: |
           $arguments = @()
           $explicit = "$env:FORCE_RELEASE" -eq "true" -or "$env:REQUESTED_BUMP" -in @("patch", "minor", "major")
