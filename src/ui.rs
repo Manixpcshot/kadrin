@@ -781,7 +781,11 @@ fn show_preview_card(ui: &mut egui::Ui, width: f32, monitor: Option<&Monitor>) {
                 Rounding::same(8.0),
                 Color32::from_rgba_unmultiplied(45, 212, 191, 18),
             );
-            painter.rect_stroke(monitor_rect, Rounding::same(8.0), Stroke::new(2.0_f32, ACCENT));
+            painter.rect_stroke(
+                monitor_rect,
+                Rounding::same(8.0),
+                Stroke::new(2.0_f32, ACCENT),
+            );
             painter.line_segment(
                 [
                     Pos2::new(center.x, monitor_rect.bottom()),
