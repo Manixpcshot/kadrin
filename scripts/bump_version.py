@@ -95,12 +95,28 @@ def has_bullets(text: str) -> bool:
 
 
 def write_output(**values: str) -> None:
+    """Write step outputs.
+
+    GitHub only accepts ``key=value`` for single-line values; anything else has
+    to use the ``key<<DELIMITER`` heredoc form, otherwise the whole output file
+    becomes invalid and the step fails. Release notes are always multi-line.
+    """
     target = os.environ.get("GITHUB_OUTPUT")
-    lines = "\n".join(f"{key}={value}" for key, value in values.items())
+    chunks: list[str] = []
+    for key, value in values.items():
+        text = str(value)
+        if "\n" in text:
+            delimiter = f"EOF_{key}"
+            while delimiter in text:
+                delimiter += "_"
+            chunks.append(f"{key}<<{delimiter}\n{text}\n{delimiter}")
+        else:
+            chunks.append(f"{key}={text}")
+    block = "\n".join(chunks)
     if target:
         with open(target, "a", encoding="utf-8") as handle:
-            handle.write(lines + "\n")
-    print(lines)
+            handle.write(block + "\n")
+    print(block)
 
 
 def requested_from_args(argv: list[str]) -> str | None:
