@@ -305,9 +305,9 @@ mod tests {
     #[test]
     fn both_writers_accept_the_same_frame() {
         let frame = b"test-jpeg-frame";
-        let mp4: Box<dyn FrameWriter> =
+        let mut mp4: Box<dyn FrameWriter> =
             Box::new(Mp4Writer::create(Cursor::new(Vec::new()), 64, 64).unwrap());
-        let mkv: Box<dyn FrameWriter> =
+        let mut mkv: Box<dyn FrameWriter> =
             Box::new(MkvWriter::create(Cursor::new(Vec::new()), 64, 64).unwrap());
         mp4.push_frame(frame).unwrap();
         mp4.finish().unwrap();

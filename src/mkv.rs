@@ -101,7 +101,7 @@ fn info() -> Vec<u8> {
 fn tracks(width: u32, height: u32) -> Vec<u8> {
     let video = element(
         0xE0,
-        &[uint_element(0xB0, width), uint_element(0xBA, height)].concat(),
+        &[uint_element(0xB0, u64::from(width)), uint_element(0xBA, u64::from(height))].concat(),
     );
     let mut track = Vec::with_capacity(96);
     track.extend(uint_element(0xD7, 1)); // TrackNumber
