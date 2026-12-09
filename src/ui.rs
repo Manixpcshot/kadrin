@@ -538,8 +538,8 @@ impl KadrinApp {
                             );
                             ui.label(
                                 RichText::new(format!(
-                                    "Kadrin {} is available · you are on v{}",
-                                    release.tag_name,
+                                    "{} · you are on v{}",
+                                    release.display_name(),
                                     env!("CARGO_PKG_VERSION")
                                 ))
                                 .color(MUTED),
