@@ -1,5 +1,22 @@
 # Changelog
 
+## v0.3.0 — 2026-12-09
+
+### Changed
+
+- Completely redesigned the native interface as a modern recording studio.
+- Added a persistent sidebar with recording status, update controls, and cursor-halo guidance.
+- Added a large display preview card with connection state and capture information.
+- Added compact recording cards for format, save location, and cursor-halo settings.
+- Added a dedicated capture timer card with a prominent start/stop control.
+- Restyled update notifications, download progress, errors, and recent-recording feedback.
+- Added a custom dark theme with teal accents, rounded surfaces, and improved spacing.
+- Increased the default window size while keeping a practical minimum size.
+
+### Fixed
+
+- Improved readability and visual hierarchy across recording, update, and error states.
+
 ## v0.2.0 — 2026-12-09
 
 ### Added

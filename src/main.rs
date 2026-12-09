@@ -20,14 +20,17 @@ fn main() -> eframe::Result<()> {
 
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([560.0, 390.0])
-            .with_min_inner_size([480.0, 330.0]),
+            .with_inner_size([1040.0, 720.0])
+            .with_min_inner_size([860.0, 620.0]),
         ..Default::default()
     };
 
     eframe::run_native(
-        "Kadrin",
+        "Kadrin — Screen Recorder",
         options,
-        Box::new(|_cc| Ok(Box::new(ui::KadrinApp::new()))),
+        Box::new(|cc| {
+            ui::configure_theme(&cc.egui_ctx);
+            Ok(Box::new(ui::KadrinApp::new()))
+        }),
     )
 }
