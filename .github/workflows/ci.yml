@@ -8,7 +8,6 @@ on:
 
 permissions:
   contents: write
-  issues: write
 
 concurrency:
   group: windows-ci-${{ github.ref }}
@@ -26,82 +25,14 @@ jobs:
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
 
-      - name: Apply Rust formatting
-        run: cargo fmt --all
-
-      - name: Commit formatting
-        id: formatting
-        if: github.event_name == 'pull_request'
-        run: |
-          git config user.name "Kadrin CI" *> formatting.log
-          git config user.email "kadrin-ci@users.noreply.github.com" *>> formatting.log
-          git add src Cargo.toml *>> formatting.log
-          git diff --cached --quiet *>> formatting.log
-          if ($LASTEXITCODE -ne 0) {
-            git commit -m "Apply rustfmt" *>> formatting.log
-            if ($LASTEXITCODE -ne 0) { Get-Content formatting.log; exit $LASTEXITCODE }
-            git push origin "HEAD:refs/heads/${{ github.head_ref }}" *>> formatting.log
-            if ($LASTEXITCODE -ne 0) { Get-Content formatting.log; exit $LASTEXITCODE }
-          }
-          Get-Content formatting.log
-
-      - name: Publish formatting diagnostics
-        if: always() && steps.formatting.outcome == 'failure'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const fs = require('fs');
-            const body = fs.readFileSync('formatting.log', 'utf8').slice(-60000);
-            await github.rest.issues.create({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              title: `Formatting diagnostics ${context.runId}`,
-              body: body || 'Formatting commit failed without producing a log.'
-            });
+      - name: Check formatting
+        run: cargo fmt --all -- --check
 
       - name: Run Clippy
-        id: clippy
-        run: |
-          cargo clippy --all-targets -- -D warnings *> clippy.log
-          $code = $LASTEXITCODE
-          Get-Content clippy.log
-          exit $code
-
-      - name: Publish Clippy diagnostics
-        if: always() && steps.clippy.outcome == 'failure'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const fs = require('fs');
-            const body = fs.readFileSync('clippy.log', 'utf8').slice(-60000);
-            await github.rest.issues.create({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              title: `CI diagnostics ${context.runId}`,
-              body: body || 'Clippy failed without producing a log.'
-            });
+        run: cargo clippy --all-targets -- -D warnings
 
       - name: Run tests
-        id: tests
-        run: |
-          cargo test --release *> test.log
-          $code = $LASTEXITCODE
-          Get-Content test.log
-          exit $code
-
-      - name: Publish test diagnostics
-        if: always() && steps.tests.outcome == 'failure'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const fs = require('fs');
-            const body = fs.readFileSync('test.log', 'utf8').slice(-60000);
-            await github.rest.issues.create({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              title: `Test diagnostics ${context.runId}`,
-              body: body || 'Tests failed without producing a log.'
-            });
+        run: cargo test --release
 
       - name: Build Kadrin.exe
         run: cargo build --release
@@ -115,3 +46,13 @@ jobs:
           name: Kadrin-windows-x86_64
           path: target/release/Kadrin.exe
           if-no-files-found: error
+
+      - name: Attach executable to draft v0.1.0 release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $draft = gh release view v0.1.0 --repo "${{ github.repository }}" --json isDraft --jq .isDraft
+          if ($draft -eq "true") {
+            gh release upload v0.1.0 target/release/Kadrin.exe --repo "${{ github.repository }}" --clobber
+          }
