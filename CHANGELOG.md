@@ -1,5 +1,12 @@
 # Changelog
 
+
+## 0.5.2 — 2026-12-09
+
+### Changed
+
+- Maintenance release.
+
 ## 0.5.1 — 2026-12-09
 
 ### Changed
