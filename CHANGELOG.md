@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Web studio under `web/`: a plain HTML/CSS/JS interface with a scene rail, preview canvas with cursor halo, source strip, and control deck.
+- Persian-first right-to-left layout with a one-click English switch; self-hosted Inter and Vazirmatn fonts, no CDN.
+- `web/js/bridge.js` defines the `window.kadrin` contract (monitors, folder picking, start/stop, progress/finished/failed events) so the web UI can drive the existing Rust recorder, with a demo adapter for browser preview.
+- Design tokens, component layer, studio layer, and RTL overrides split across `web/css/`.
+
 ## v0.3.0 — 2026-12-09
 
 ### Changed

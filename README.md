@@ -1,8 +1,12 @@
 # Kadrin
 
+![Kadrin Studio — فارسی](web/docs/studio-fa.png)
+
 **کادرین** یک ضبط‌کنندهٔ صفحهٔ سبک برای ویندوز است که با Rust ساخته شده است. برای آموزش، دمو و ضبط کار با نرم‌افزارها طراحی شده: نمایشگر را انتخاب کنید، محل ذخیره را تعیین کنید و ضبط را 시작 کنید.
 
-Kadrin is a lightweight Windows screen recorder written in Rust. It focuses on a quick workflow: choose a display and output folder, select MP4 or MKV, and start recording. The native studio interface keeps the controls clear and the recording state visible without requiring HTML, React, or a browser runtime.
+Kadrin is a lightweight Windows screen recorder written in Rust. It focuses on a quick workflow: choose a display and output folder, select MP4 or MKV, and start recording.
+
+The interface is also available as a **web studio** (`web/`): a zero-dependency HTML/CSS/JS build with a scene rail, preview canvas, source strip, and control deck — Persian (RTL) by default, English on one click. See [web/README.md](web/README.md).
 
 ## Features — قابلیت‌ها
 
@@ -16,6 +20,7 @@ Kadrin is a lightweight Windows screen recorder written in Rust. It focuses on a
 - SHA-256 verification for downloaded updates when GitHub provides a digest.
 - Native folder picker and one-click access to the output folder.
 - Modern dark studio interface with a sidebar, display preview, settings cards, and a prominent capture timer.
+- **Web studio** (`web/`) — OBS-inspired layout in plain HTML/CSS/JS, Persian-first RTL with a Vazirmatn + Inter type stack, self-hosted fonts, and a bridge contract for wiring it to the Rust recorder.
 - Video-only recording; audio capture is planned for a later release.
 
 ## Use — روش استفاده
@@ -71,6 +76,7 @@ The GitHub Actions workflow runs formatting, Clippy, tests, a real executable sm
 - `src/mkv.rs` — streaming Matroska/Motion-JPEG muxer and EBML tests.
 - `src/update.rs` — GitHub release checks, update preferences, download verification, and Windows replacement helper.
 - `src/ui.rs` — native egui interface, recording state, and update dialog.
+- `web/` — the web studio: `index.html`, `css/` (tokens, layout, components, studio, RTL), `js/` (i18n, bridge, app). Open `web/index.html` or serve it with any static server.
 - `.github/workflows/ci.yml` — Windows validation, smoke test, and executable artifact.
 
 ## v0.3.0 scope — محدودهٔ نسخهٔ ۰٫۳٫۰
