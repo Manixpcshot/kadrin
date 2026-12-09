@@ -2,10 +2,19 @@
 
 ## 0.5.1 — 2026-12-09
 
+### Changed
+
+- Docs: README explains the current release status and the three steps a change
+  needs to reach users.
+
+## 0.5.1 — 2026-12-09
+
 ### Fixed
 
 - A changelog entry without a `release:` marker now bumps **patch** (the
   documented default) instead of silently taking a minor version.
+- The release workflow reads the latest published tag and never publishes a
+  version the updater would ignore (`KADRIN_VERSION_FLOOR`).
 - The changelog sections are back in descending order, so the newest entry sits
   at the top.
 
@@ -18,7 +27,7 @@ _Nothing yet — add bullets here and the next push to main publishes a release.
 ### Fixed
 
 - Confirm the release pipeline end to end: a plain changelog entry on main now
-  becomes v0.4.2 and the updater offers it to v0.4.0/v0.4.1 installs.
+  becomes a new release and the updater offers it to older installs.
 
 ## 0.4.1 — 2026-12-09
 
