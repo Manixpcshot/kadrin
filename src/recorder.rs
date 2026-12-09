@@ -108,7 +108,7 @@ fn record_to_path(
         writer.push_frame(&jpeg).map_err(|error| error.to_string())?;
 
         frame_count += 1;
-        if frame_count % 15 == 0 {
+        if frame_count.is_multiple_of(15) {
             let _ = events.send(RecorderEvent::Progress(frame_count));
         }
 

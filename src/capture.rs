@@ -103,7 +103,7 @@ impl ScreenCapture {
                     biHeight: -monitor.height,
                     biPlanes: 1,
                     biBitCount: 32,
-                    biCompression: BI_RGB.0 as u32,
+                    biCompression: BI_RGB.0,
                     biSizeImage: 0,
                     biXPelsPerMeter: 0,
                     biYPelsPerMeter: 0,
@@ -123,22 +123,22 @@ impl ScreenCapture {
             ) {
                 Ok(bitmap) => bitmap,
                 Err(error) => {
-                    DeleteDC(memory_dc);
+                    let _ = DeleteDC(memory_dc);
                     ReleaseDC(None, screen_dc);
                     return Err(error);
                 }
             };
             if pixels.is_null() {
-                DeleteObject(bitmap);
-                DeleteDC(memory_dc);
+                let _ = DeleteObject(bitmap);
+                let _ = DeleteDC(memory_dc);
                 ReleaseDC(None, screen_dc);
                 return Err(windows::core::Error::from_win32());
             }
 
             let previous_bitmap = SelectObject(memory_dc, HGDIOBJ(bitmap.0));
             if previous_bitmap.0.is_null() {
-                DeleteObject(bitmap);
-                DeleteDC(memory_dc);
+                let _ = DeleteObject(bitmap);
+                let _ = DeleteDC(memory_dc);
                 ReleaseDC(None, screen_dc);
                 return Err(windows::core::Error::from_win32());
             }
@@ -200,8 +200,8 @@ impl Drop for ScreenCapture {
     fn drop(&mut self) {
         unsafe {
             SelectObject(self.memory_dc, self.previous_bitmap);
-            DeleteObject(self.bitmap);
-            DeleteDC(self.memory_dc);
+            let _ = DeleteObject(self.bitmap);
+            let _ = DeleteDC(self.memory_dc);
             ReleaseDC(None, self.screen_dc);
         }
     }

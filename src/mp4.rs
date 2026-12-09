@@ -285,7 +285,9 @@ fn identity_matrix() -> [u8; 36] {
         0x4000_0000,
     ];
     let mut out = [0u8; 36];
-    for (chunk, value) in out.chunks_exact_mut(4).zip(values) {
+    let (chunks, remainder) = out.as_chunks_mut::<4>();
+    debug_assert!(remainder.is_empty());
+    for (chunk, value) in chunks.iter_mut().zip(values) {
         chunk.copy_from_slice(&value.to_be_bytes());
     }
     out
