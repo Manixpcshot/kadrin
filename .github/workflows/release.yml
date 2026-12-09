@@ -1,8 +1,8 @@
 name: Release
 
-# Every push to main is a candidate release. The job only publishes when the
-# pushed change actually updates the app (see scripts/bump_version.py), so
-# docs-only commits never nag users with an update prompt.
+# Every push to main publishes a release, so the in-app updater always sees the
+# change: a `<!-- release: minor -->` marker picks the bump, otherwise patch.
+# Manual runs can stay quiet (bump = none) or force a specific bump.
 on:
   push:
     branches: [main]
@@ -14,7 +14,7 @@ on:
         options: [none, patch, minor, major]
         default: none
       force:
-        description: "Publish even without changelog entries (maintenance release)"
+        description: "Publish even if the changelog has no new entries"
         type: boolean
         default: false
 
@@ -61,7 +61,16 @@ jobs:
           FORCE_RELEASE: ${{ inputs.force }}
         run: |
           $arguments = @()
-          if ("$env:FORCE_RELEASE" -eq "true" -or "$env:REQUESTED_BUMP" -in @("patch", "minor", "major")) {
+          $explicit = "$env:FORCE_RELEASE" -eq "true" -or "$env:REQUESTED_BUMP" -in @("patch", "minor", "major")
+          if ($explicit) {
+            $arguments += "--force"
+            if ("$env:REQUESTED_BUMP" -in @("patch", "minor", "major")) {
+              $arguments += "--bump"
+              $arguments += "$env:REQUESTED_BUMP"
+            }
+          } elseif ("${{ github.event_name }}" -eq "push") {
+            # every change pushed to main ships as a patch release, which is what
+            # keeps the in-app updater fed without a manual version edit
             $arguments += "--force"
           }
           python scripts/bump_version.py @arguments

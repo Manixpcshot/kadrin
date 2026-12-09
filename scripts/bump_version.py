@@ -21,6 +21,9 @@ Release rules
   only) releases nothing — this stops the updater from nagging users about
   builds that do not change the application.
 * `--force` releases even when there is nothing new, using the requested bump.
+* `--bump major|minor|patch` forces that bump (implies `--force`). The release
+  workflow passes `--bump patch` for any push to main that has no explicit
+  marker, so every shipped change reaches the in-app updater.
 
 Outputs (to $GITHUB_OUTPUT when available, otherwise stdout):
     released=true|false
@@ -100,8 +103,19 @@ def write_output(**values: str) -> None:
     print(lines)
 
 
+def requested_from_args(argv: list[str]) -> str | None:
+    if "--bump" in argv:
+        index = argv.index("--bump")
+        if index + 1 < len(argv) and argv[index + 1] in ("major", "minor", "patch"):
+            return argv[index + 1]
+    return None
+
+
 def main(argv: list[str]) -> None:
     force = "--force" in argv
+    forced_bump = requested_from_args(argv)
+    if forced_bump:
+        force = True
     if not CARGO_TOML.exists():
         fail("Cargo.toml not found; run from the repository root")
     if not CHANGELOG.exists():
@@ -113,9 +127,10 @@ def main(argv: list[str]) -> None:
     body = unreleased_body(changelog)
 
     marker = MARKER.search(body) if body is not None else None
-    bump = marker.group(1).lower() if marker else DEFAULT_BUMP
+    bump = forced_bump or (marker.group(1).lower() if marker else DEFAULT_BUMP)
 
-    if body is None or not has_bullets(body):
+    changelog_notes = strip_markers(body).strip() if body is not None else ""
+    if not has_bullets(body or ""):
         if not force:
             write_output(released="false")
             print(
@@ -123,9 +138,17 @@ def main(argv: list[str]) -> None:
                 " — pass --force to cut one anyway"
             )
             return
-        notes = (body or "").strip() or "- Maintenance release."
+        # A release with no fresh entries still deserves an honest description:
+        # either the already-frozen notes of the current version, or a plain
+        # maintenance note. This is the path taken when Cargo.toml was bumped by
+        # hand and the changelog entry already describes the release.
+        notes = (
+            changelog_notes
+            if has_bullets(changelog_notes)
+            else f"- Maintenance release based on {previous}."
+        )
     else:
-        notes = strip_markers(body).strip()
+        notes = changelog_notes
 
     version = next_version(previous, bump)
     tag = f"v{version}"

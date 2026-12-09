@@ -1,10 +1,20 @@
 # Changelog
 
 ## Unreleased
+<!-- release: patch -->
 
-_Nothing yet — add bullets here and the next push to main publishes a release._
+### Fixed
 
-<!-- release: minor -->
+- The release workflow now publishes on every push to main (patch bump when the
+  changelog has no marker), so a change can no longer land without reaching the
+  in-app updater.
+- A forced release without fresh changelog entries no longer ships the
+  placeholder text as its release notes.
+
+### Added
+
+- `--bump major|minor|patch` for `scripts/bump_version.py`, used by the
+  workflow's manual dispatch.
 
 ## 0.4.0 — 2026-12-09
 
