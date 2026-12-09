@@ -133,15 +133,26 @@ jobs:
             const fs = require('fs');
             const version = fs.readFileSync('Cargo.toml', 'utf8').match(/^version = "([^"]+)"/m)[1];
             const tag = `v${version}`;
+            let release;
             try {
-              await github.rest.repos.getReleaseByTag({owner: context.repo.owner, repo: context.repo.repo, tag});
+              ({data: release} = await github.rest.repos.getReleaseByTag({owner: context.repo.owner, repo: context.repo.repo, tag}));
             } catch (error) {
               if (error.status === 404) return;
               throw error;
             }
+            if (!release.draft) return;
+            const existing = release.assets.find(asset => asset.name === 'Kadrin.exe');
+            if (existing) {
+              await github.rest.repos.deleteReleaseAsset({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                asset_id: existing.id
+              });
+            }
             await github.rest.repos.uploadReleaseAsset({
               owner: context.repo.owner,
               repo: context.repo.repo,
+              release_id: release.id,
               name: 'Kadrin.exe',
               data: fs.readFileSync('target/release/Kadrin.exe'),
               headers: {'content-type': 'application/octet-stream', 'content-length': fs.statSync('target/release/Kadrin.exe').size}
