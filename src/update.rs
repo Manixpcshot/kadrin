@@ -37,9 +37,12 @@ impl ReleaseInfo {
     }
 
     pub fn windows_asset(&self) -> Option<&ReleaseAsset> {
-        self.assets
-            .iter()
-            .find(|asset| asset.name.eq_ignore_ascii_case("Kadrin.exe"))
+        // releases publish `Kadrin.exe`; versioned names such as
+        // `Kadrin-0.4.0.exe` are accepted too so a release can keep history
+        self.assets.iter().find(|asset| {
+            let name = asset.name.to_ascii_lowercase();
+            name == "kadrin.exe" || (name.starts_with("kadrin-") && name.ends_with(".exe"))
+        })
     }
 
     pub fn display_name(&self) -> String {
@@ -267,6 +270,26 @@ mod tests {
         .unwrap();
         assert_eq!(release.version(), Some(Version::new(0, 3, 0)));
         assert!(release.windows_asset().is_some());
+    }
+
+    #[test]
+    fn versioned_executable_names_are_accepted() {
+        let release: ReleaseInfo = serde_json::from_str(
+            r#"{
+                "tag_name": "v0.4.0",
+                "name": "Kadrin v0.4.0",
+                "body": null,
+                "html_url": "https://example.invalid/release",
+                "assets": [
+                    {"name": "checksums.txt", "browser_download_url": "https://example.invalid/checksums.txt", "size": 1, "digest": null},
+                    {"name": "Kadrin-0.4.0.exe", "browser_download_url": "https://example.invalid/Kadrin-0.4.0.exe", "size": 2, "digest": null}
+                ]
+            }"#,
+        )
+        .unwrap();
+        let asset = release.windows_asset().expect("versioned asset");
+        assert_eq!(asset.name, "Kadrin-0.4.0.exe");
+        assert_eq!(release.version(), Some(Version::new(0, 4, 0)));
     }
 
     #[test]

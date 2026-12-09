@@ -1,0 +1,128 @@
+name: Release
+
+# Every push to main is a candidate release. The job only publishes when the
+# pushed change actually updates the app (see scripts/bump_version.py), so
+# docs-only commits never nag users with an update prompt.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version bump when there is nothing unreleased to publish"
+        type: choice
+        options: [none, patch, minor, major]
+        default: none
+      force:
+        description: "Publish even without changelog entries (maintenance release)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Apply Rust formatting
+        run: cargo fmt --all
+
+      - name: Run Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Run tests
+        run: cargo test --release
+
+      # ── version bump happens BEFORE the build, so the produced exe
+      #    reports the version the updater will compare against ──────────
+      - name: Bump version from the changelog
+        id: bump
+        shell: pwsh
+        env:
+          REQUESTED_BUMP: ${{ inputs.bump }}
+          FORCE_RELEASE: ${{ inputs.force }}
+        run: |
+          $arguments = @()
+          if ("$env:FORCE_RELEASE" -eq "true" -or "$env:REQUESTED_BUMP" -in @("patch", "minor", "major")) {
+            $arguments += "--force"
+          }
+          python scripts/bump_version.py @arguments
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build Kadrin.exe
+        if: steps.bump.outputs.released == 'true'
+        run: cargo build --release
+
+      - name: Verify executable
+        if: steps.bump.outputs.released == 'true'
+        run: Test-Path target/release/Kadrin.exe
+
+      - name: Smoke test executable
+        if: steps.bump.outputs.released == 'true'
+        run: |
+          & target/release/Kadrin.exe --smoke-test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Show built version
+        if: steps.bump.outputs.released == 'true'
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"').Matches[0].Groups[1].Value
+          Write-Output "Built Kadrin.exe v$version"
+
+      - name: Commit version bump
+        if: steps.bump.outputs.released == 'true'
+        shell: pwsh
+        run: |
+          git config user.name "Kadrin Release Bot"
+          git config user.email "release@users.noreply.github.com"
+          git add Cargo.toml Cargo.lock CHANGELOG.md
+          git commit -m "release: v${{ steps.bump.outputs.version }}"
+          git push origin HEAD:main
+
+      - name: Publish GitHub release
+        if: steps.bump.outputs.released == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.bump.outputs.tag }}
+          name: Kadrin ${{ steps.bump.outputs.tag }}
+          body: |
+            ${{ steps.bump.outputs.notes }}
+
+            ---
+            **Install:** download `Kadrin.exe` below, or let the app update itself
+            (**Check for updates**). Updates are verified with SHA-256 before install.
+          files: target/release/Kadrin.exe
+          fail_on_unmatched_files: true
+          generate_release_notes: true
+          make_latest: true
+
+      - name: Summary
+        if: always()
+        shell: pwsh
+        run: |
+          if ("${{ steps.bump.outputs.released }}" -eq "true") {
+            "### Released ${{ steps.bump.outputs.tag }}" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+            "Upgrade path: ${{ steps.bump.outputs.previous }} → ${{ steps.bump.outputs.version }}" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+            "The in-app updater will offer this build to older installs." | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          } else {
+            "### No release" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+            "Nothing new under ``## Unreleased`` — the app is unchanged, so users are not prompted." | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          }

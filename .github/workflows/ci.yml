@@ -6,6 +6,8 @@ on:
   pull_request:
   workflow_dispatch:
 
+# CI validates pull requests; publishing is handled by release.yml on main.
+# `contents: write` is still required by the rustfmt auto-commit step below.
 permissions:
   contents: write
   issues: write
@@ -29,18 +31,14 @@ jobs:
       - name: Apply Rust formatting
         run: cargo fmt --all
 
-      - name: Commit formatting
-        if: github.event_name == 'pull_request'
+      # Formatting is reported, never committed: a bot commit here would race
+      # with other workflows and can be rejected by branch rules.
+      - name: Verify formatting
         run: |
-          git config user.name "Kadrin CI"
-          git config user.email "kadrin-ci@users.noreply.github.com"
-          git add src Cargo.toml
-          git diff --cached --quiet
+          git diff --exit-code -- src Cargo.toml
           if ($LASTEXITCODE -ne 0) {
-            git commit -m "Apply rustfmt"
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-            git push origin "HEAD:refs/heads/${{ github.head_ref }}"
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            Write-Output "Rust sources are not rustfmt-clean. Run: cargo fmt --all"
+            exit 1
           }
 
       - name: Run Clippy
@@ -124,35 +122,3 @@ jobs:
                 });
               }
             }
-
-      - name: Attach executable to release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const fs = require('fs');
-            const version = fs.readFileSync('Cargo.toml', 'utf8').match(/^version = "([^"]+)"/m)[1];
-            const tag = `v${version}`;
-            const releases = await github.rest.repos.listReleases({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              per_page: 100
-            });
-            const release = releases.data.find(candidate => candidate.draft && candidate.tag_name === tag);
-            if (!release) return;
-            const existing = release.assets.find(asset => asset.name === 'Kadrin.exe');
-            if (existing) {
-              await github.rest.repos.deleteReleaseAsset({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                asset_id: existing.id
-              });
-            }
-            await github.rest.repos.uploadReleaseAsset({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              release_id: release.id,
-              name: 'Kadrin.exe',
-              data: fs.readFileSync('target/release/Kadrin.exe'),
-              headers: {'content-type': 'application/octet-stream', 'content-length': fs.statSync('target/release/Kadrin.exe').size}
-            });

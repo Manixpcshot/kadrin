@@ -1,6 +1,26 @@
 # Changelog
 
-## v0.3.0 — 2026-12-09
+## Unreleased
+
+_Nothing yet — add bullets here and the next push to main publishes a release._
+
+<!-- release: minor -->
+
+## 0.4.0 — 2026-12-09
+
+### Added
+
+- Web studio under `web/`: a plain HTML/CSS/JS interface with a scene rail, preview canvas with cursor halo, source strip, and control deck.
+- Persian-first right-to-left layout with a one-click English switch; self-hosted Inter and Vazirmatn fonts, no CDN.
+- `web/js/bridge.js` defines the `window.kadrin` contract (monitors, folder picking, start/stop, progress/finished/failed events) so the web UI can drive the existing Rust recorder, with a demo adapter for browser preview.
+- Design tokens, component layer, studio layer, and RTL overrides split across `web/css/`.
+
+### Changed
+
+- Releases are now automatic: `/release` drafts the changelog, bumps the version, tests, builds, and publishes so the in-app updater can see every update.
+- The updater also accepts versioned asset names such as `Kadrin-0.4.0.exe`, not only `Kadrin.exe`.
+
+## 0.3.0 — 2026-12-09
 
 ### Changed
 
@@ -17,7 +37,7 @@
 
 - Improved readability and visual hierarchy across recording, update, and error states.
 
-## v0.2.0 — 2026-12-09
+## 0.2.0 — 2026-12-09
 
 ### Added
 
@@ -38,7 +58,7 @@
 - Recording status and error messages are format-agnostic.
 - Release workflow targets the v0.2.0 draft release.
 
-## v0.1.0 — 2026-12-09
+## 0.1.0 — 2026-12-09
 
 ### Added
 

@@ -1,8 +1,12 @@
 # Kadrin
 
+![Kadrin Studio — فارسی](web/docs/studio-fa.png)
+
 **کادرین** یک ضبط‌کنندهٔ صفحهٔ سبک برای ویندوز است که با Rust ساخته شده است. برای آموزش، دمو و ضبط کار با نرم‌افزارها طراحی شده: نمایشگر را انتخاب کنید، محل ذخیره را تعیین کنید و ضبط را 시작 کنید.
 
-Kadrin is a lightweight Windows screen recorder written in Rust. It focuses on a quick workflow: choose a display and output folder, select MP4 or MKV, and start recording. The native studio interface keeps the controls clear and the recording state visible without requiring HTML, React, or a browser runtime.
+Kadrin is a lightweight Windows screen recorder written in Rust. It focuses on a quick workflow: choose a display and output folder, select MP4 or MKV, and start recording.
+
+The interface is also available as a **web studio** (`web/`): a zero-dependency HTML/CSS/JS build with a scene rail, preview canvas, source strip, and control deck — Persian (RTL) by default, English on one click. See [web/README.md](web/README.md).
 
 ## Features — قابلیت‌ها
 
@@ -16,6 +20,7 @@ Kadrin is a lightweight Windows screen recorder written in Rust. It focuses on a
 - SHA-256 verification for downloaded updates when GitHub provides a digest.
 - Native folder picker and one-click access to the output folder.
 - Modern dark studio interface with a sidebar, display preview, settings cards, and a prominent capture timer.
+- **Web studio** (`web/`) — OBS-inspired layout in plain HTML/CSS/JS, Persian-first RTL with a Vazirmatn + Inter type stack, self-hosted fonts, and a bridge contract for wiring it to the Rust recorder.
 - Video-only recording; audio capture is planned for a later release.
 
 ## Use — روش استفاده
@@ -45,6 +50,58 @@ When a newer GitHub release is available, Kadrin shows a dialog on launch:
 
 You can also use **Check for updates** in the main window. Update checks run in the background and never block launching or recording.
 
+## Releases — انتشار نسخه
+
+هر تغییری که روی `main` برود، به‌صورت خودکار بررسی می‌شود و اگر برنامه واقعاً عوض شده باشد،
+یک ریلیز تازه ساخته می‌شود که آپدیتر داخل برنامه همان را می‌بیند. فایل اجرایی خروجی همیشه
+نسخه‌ای را گزارش می‌کند که با آن منتشر شده، پس مقایسهٔ نسخه درست انجام می‌شود.
+
+```text
+push to main
+   └─ Release workflow
+        ├─ cargo fmt / clippy / test
+        ├─ scripts/bump_version.py   ← نسخه را از CHANGELOG می‌خواند و بالا می‌برد
+        ├─ cargo build --release + smoke test
+        ├─ commit «release: vX.Y.Z»
+        └─ GitHub Release + Kadrin.exe   ← اپ قدیمی همین را پیدا می‌کند
+```
+
+### چطور بگویید تغییر بعدی چه ریلیزی بسازد
+
+فقط کافی است در `CHANGELOG.md` زیر `## Unreleased` بولت اضافه کنید:
+
+````markdown
+## Unreleased
+<!-- release: minor -->
+
+### Added
+
+- Region capture with a drag-to-select overlay.
+````
+
+| نوشته | نتیجه |
+| --- | --- |
+| بولت زیر `Unreleased` | ریلیز **minor** به‌صورت خودکار (پیش‌فرض) |
+| `<!-- release: patch -->` | ریلیز **patch** (اصلاح کوچک) |
+| `<!-- release: major -->` | ریلیز **major** (تغییر ناسازگار) |
+| `Unreleased` خالی یا بدون بولت | **بدون ریلیز** — کاربر برای تغییر مستندات مزاحم نمی‌شود |
+
+مارکر `<!-- release: ... -->` هنگام انتشار از فایل پاک می‌شود تا نسخهٔ بعدی اشتباه بالا نرود.
+
+### انتشار دستی
+
+از تب **Actions → Release → Run workflow** می‌توانید:
+
+- `bump = patch | minor | major` — حتی وقتی `Unreleased` خالی است یک نسخه بسازید.
+- `force = true` — یک ریلیز maintenance (فقط برای آزمودن مسیر آپدیت).
+
+### نکته‌های مهم
+
+- ورک‌فلوی `ci.yml` فقط اعتبارسنجی می‌کند و چیزی منتشر نمی‌کند؛ انتشار تماماً در `release.yml` است.
+- آپدیتر نام دارایی را سخت‌گیرانه چک نمی‌کند: هم `Kadrin.exe` و هم نام‌های نسخه‌دار مثل `Kadrin-0.4.0.exe` پذیرفته می‌شوند.
+- اگر `main` محافظت‌شده (protected) باشد، ربات ریلیز نمی‌تواند کامیت نسخه را push کند؛
+  در آن حالت GitHub App مربوطه یا توکن را در تنظیمات شاخه مجاز کنید.
+
 ## Build from source — ساخت از سورس
 
 Kadrin currently targets Windows. On a Windows machine with the Rust stable toolchain and Visual Studio Build Tools:
@@ -71,8 +128,9 @@ The GitHub Actions workflow runs formatting, Clippy, tests, a real executable sm
 - `src/mkv.rs` — streaming Matroska/Motion-JPEG muxer and EBML tests.
 - `src/update.rs` — GitHub release checks, update preferences, download verification, and Windows replacement helper.
 - `src/ui.rs` — native egui interface, recording state, and update dialog.
+- `web/` — the web studio: `index.html`, `css/` (tokens, layout, components, studio, RTL), `js/` (i18n, bridge, app). Open `web/index.html` or serve it with any static server.
 - `.github/workflows/ci.yml` — Windows validation, smoke test, and executable artifact.
 
-## v0.3.0 scope — محدودهٔ نسخهٔ ۰٫۳٫۰
+## Roadmap — مسیر پیش‌رو
 
-This release focuses on a polished native UI: a modern dark theme, clearer recording states, better settings hierarchy, and redesigned update feedback. H.264, microphone/system audio, pause/resume, region capture, and configurable quality remain candidates for later versions.
+v0.3.0 delivered the redesigned native UI, and v0.4.0 adds the web studio. Next up: a small WebView2 host so the web studio can drive the same Rust recorder, then region capture, 60 FPS pacing, microphone and system audio, and configurable quality. Every step that changes the app ships as an automatic release, so installed copies update themselves.
