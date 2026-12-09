@@ -103,7 +103,8 @@ fn record(
     events: Sender<RecorderEvent>,
 ) -> Result<PathBuf, String> {
     let output_path = output_path(&settings.output_dir, settings.format);
-    let temporary_path = output_path.with_extension(format!("{}.partial", settings.format.extension()));
+    let temporary_path =
+        output_path.with_extension(format!("{}.partial", settings.format.extension()));
     if temporary_path.exists() {
         fs::remove_file(&temporary_path).map_err(|error| error.to_string())?;
     }
@@ -261,11 +262,16 @@ pub fn smoke_test() -> Result<(), String> {
         let file = File::create(&path).map_err(|error| error.to_string())?;
         let mut writer = create_writer(file, monitor.width as u32, monitor.height as u32, format)
             .map_err(|error| error.to_string())?;
-        writer.push_frame(&frame).map_err(|error| error.to_string())?;
+        writer
+            .push_frame(&frame)
+            .map_err(|error| error.to_string())?;
         writer.finish().map_err(|error| error.to_string())?;
         let metadata = fs::metadata(&path).map_err(|error| error.to_string())?;
         if metadata.len() == 0 {
-            return Err(format!("{} smoke test produced an empty file.", format.label()));
+            return Err(format!(
+                "{} smoke test produced an empty file.",
+                format.label()
+            ));
         }
         let _ = fs::remove_file(&path);
     }

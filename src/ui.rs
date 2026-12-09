@@ -280,7 +280,11 @@ impl KadrinApp {
                         ui.heading(format!("{} is available", release.display_name()));
                         ui.label(format!("You are using v{}.", env!("CARGO_PKG_VERSION")));
                         ui.hyperlink_to("Open release page", &release.html_url);
-                        if let Some(body) = release.body.as_deref().filter(|body| !body.trim().is_empty()) {
+                        if let Some(body) = release
+                            .body
+                            .as_deref()
+                            .filter(|body| !body.trim().is_empty())
+                        {
                             ui.add_space(6.0);
                             egui::ScrollArea::vertical()
                                 .max_height(150.0)
@@ -302,7 +306,9 @@ impl KadrinApp {
                         });
                     });
             }
-            UpdateDialog::Downloading { downloaded, total, .. } => {
+            UpdateDialog::Downloading {
+                downloaded, total, ..
+            } => {
                 egui::Window::new("Updating Kadrin")
                     .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
                     .collapsible(false)
@@ -390,7 +396,9 @@ impl KadrinApp {
                         ui.label(RichText::new(format!("v{}", env!("CARGO_PKG_VERSION"))).weak());
                     });
                 });
-                ui.label(RichText::new("Simple screen recording, with your cursor in focus.").weak());
+                ui.label(
+                    RichText::new("Simple screen recording, with your cursor in focus.").weak(),
+                );
                 ui.add_space(8.0);
                 ui.separator();
                 ui.add_space(8.0);
@@ -407,7 +415,11 @@ impl KadrinApp {
                         .width(280.0)
                         .show_ui(ui, |ui| {
                             for (index, monitor) in self.monitors.iter().enumerate() {
-                                ui.selectable_value(&mut self.selected_monitor, index, &monitor.label);
+                                ui.selectable_value(
+                                    &mut self.selected_monitor,
+                                    index,
+                                    &monitor.label,
+                                );
                             }
                         });
                 });
@@ -517,7 +529,11 @@ impl KadrinApp {
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(&status).small().weak());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(RichText::new("MP4 / MKV · 30 FPS · Video only").small().weak());
+                        ui.label(
+                            RichText::new("MP4 / MKV · 30 FPS · Video only")
+                                .small()
+                                .weak(),
+                        );
                         if ui
                             .add_enabled(
                                 !update_check_in_progress,
@@ -553,9 +569,7 @@ fn format_timer(duration: Duration) -> String {
 
 fn open_output_folder(path: &std::path::Path) {
     let folder = path.parent().unwrap_or(path);
-    let _ = std::process::Command::new("explorer")
-        .arg(folder)
-        .spawn();
+    let _ = std::process::Command::new("explorer").arg(folder).spawn();
 }
 
 #[cfg(test)]

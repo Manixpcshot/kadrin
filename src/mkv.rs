@@ -124,7 +124,10 @@ fn element(id: u32, payload: &[u8]) -> Vec<u8> {
 
 fn uint_element(id: u32, value: u64) -> Vec<u8> {
     let bytes = value.to_be_bytes();
-    let first_nonzero = bytes.iter().position(|byte| *byte != 0).unwrap_or(bytes.len() - 1);
+    let first_nonzero = bytes
+        .iter()
+        .position(|byte| *byte != 0)
+        .unwrap_or(bytes.len() - 1);
     element(id, &bytes[first_nonzero..])
 }
 

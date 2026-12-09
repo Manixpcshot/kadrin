@@ -80,7 +80,10 @@ impl UpdateConfig {
 #[derive(Debug)]
 pub enum UpdateEvent {
     CheckFinished(Result<Option<ReleaseInfo>, String>),
-    DownloadProgress { downloaded: u64, total: u64 },
+    DownloadProgress {
+        downloaded: u64,
+        total: u64,
+    },
     DownloadFinished {
         release: ReleaseInfo,
         result: Result<PathBuf, String>,
@@ -97,10 +100,7 @@ pub fn spawn_update_check(ignored_version: Option<String>, events: Sender<Update
 pub fn spawn_update_download(release: ReleaseInfo, events: Sender<UpdateEvent>) {
     thread::spawn(move || {
         let result = download_release(&release, events.clone());
-        let _ = events.send(UpdateEvent::DownloadFinished {
-            release,
-            result,
-        });
+        let _ = events.send(UpdateEvent::DownloadFinished { release, result });
     });
 }
 
@@ -131,10 +131,7 @@ fn check_latest(ignored_version: Option<String>) -> Result<Option<ReleaseInfo>, 
     Ok(Some(release))
 }
 
-fn download_release(
-    release: &ReleaseInfo,
-    events: Sender<UpdateEvent>,
-) -> Result<PathBuf, String> {
+fn download_release(release: &ReleaseInfo, events: Sender<UpdateEvent>) -> Result<PathBuf, String> {
     let asset = release
         .windows_asset()
         .ok_or_else(|| "The latest release does not contain Kadrin.exe.".to_string())?;
@@ -164,7 +161,9 @@ fn download_release(
     let mut last_reported = 0u64;
 
     loop {
-        let read = reader.read(&mut buffer).map_err(|error| error.to_string())?;
+        let read = reader
+            .read(&mut buffer)
+            .map_err(|error| error.to_string())?;
         if read == 0 {
             break;
         }
@@ -281,6 +280,9 @@ mod tests {
 
     #[test]
     fn powershell_quotes_single_quotes() {
-        assert_eq!(powershell_quote(Path::new("C:\\Kadrin's\\app.exe")), "C:\\Kadrin''s\\app.exe");
+        assert_eq!(
+            powershell_quote(Path::new("C:\\Kadrin's\\app.exe")),
+            "C:\\Kadrin''s\\app.exe"
+        );
     }
 }
