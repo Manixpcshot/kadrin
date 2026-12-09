@@ -133,14 +133,13 @@ jobs:
             const fs = require('fs');
             const version = fs.readFileSync('Cargo.toml', 'utf8').match(/^version = "([^"]+)"/m)[1];
             const tag = `v${version}`;
-            let release;
-            try {
-              ({data: release} = await github.rest.repos.getReleaseByTag({owner: context.repo.owner, repo: context.repo.repo, tag}));
-            } catch (error) {
-              if (error.status === 404) return;
-              throw error;
-            }
-            if (!release.draft) return;
+            const releases = await github.rest.repos.listReleases({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              per_page: 100
+            });
+            const release = releases.data.find(candidate => candidate.draft && candidate.tag_name === tag);
+            if (!release) return;
             const existing = release.assets.find(asset => asset.name === 'Kadrin.exe');
             if (existing) {
               await github.rest.repos.deleteReleaseAsset({
