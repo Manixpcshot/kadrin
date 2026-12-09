@@ -1,7 +1,6 @@
 # Changelog
 
-## Unreleased
-<!-- release: patch -->
+## 0.4.1 — 2026-12-09
 
 ### Fixed
 
@@ -15,6 +14,10 @@
 
 - `--bump major|minor|patch` for `scripts/bump_version.py`, used by the
   workflow's manual dispatch.
+
+## Unreleased
+
+_Nothing yet — add bullets here and the next push to main publishes a release._
 
 ## 0.4.0 — 2026-12-09
 
