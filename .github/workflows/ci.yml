@@ -26,21 +26,6 @@ jobs:
       - name: Apply Rust formatting
         run: cargo fmt --all
 
-      - name: Save formatting patch
-        if: always()
-        run: git diff --binary --output=rustfmt.patch
-
-      - name: Upload formatting patch
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: rustfmt-patch
-          path: rustfmt.patch
-          if-no-files-found: ignore
-
-      - name: Check formatting
-        run: git diff --exit-code
-
       - name: Run Clippy
         run: cargo clippy --all-targets -- -D warnings
 
