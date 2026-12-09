@@ -16,11 +16,14 @@ Release rules
 * `<!-- release: major|minor|patch -->` inside the `## Unreleased` section picks
   the bump explicitly (the comment is removed when consumed).
 * Without that marker, an `Unreleased` section containing at least one bullet
-  releases with the default bump (minor).
+  releases with the default bump (patch). Use `<!-- release: minor -->` when a
+  change deserves a feature-level version.
 * No `Unreleased` section, or one without bullets (docs, CI tweaks, typography
   only) releases nothing — this stops the updater from nagging users about
   builds that do not change the application.
 * `--force` releases even when there is nothing new, using the requested bump.
+* `$KADRIN_VERSION_FLOOR` (usually the latest release tag) guarantees the new
+  version is strictly greater, even when Cargo.toml is stale in the checkout.
 * `--bump major|minor|patch` forces that bump (implies `--force`). The release
   workflow passes `--bump patch` for any push to main that has no explicit
   marker, so every shipped change reaches the in-app updater.
@@ -46,7 +49,7 @@ CHANGELOG = Path("CHANGELOG.md")
 MARKER = re.compile(r"<!--\s*release:\s*(major|minor|patch)\s*-->", re.I)
 UNRELEASED = re.compile(r"^##\s+Unreleased\s*$(.*?)(?=^##\s|\Z)", re.M | re.S)
 VERSION_LINE = re.compile(r'^version\s*=\s*"([^"]+)"', re.M)
-DEFAULT_BUMP = "minor"
+DEFAULT_BUMP = "patch"
 
 
 def fail(message: str) -> "None":
@@ -92,6 +95,30 @@ def has_bullets(text: str) -> bool:
         if stripped.startswith(("-", "*")) and stripped.lstrip("-* ").strip():
             return True
     return False
+
+
+def floor_with_tag(version: str, floor_tag: str | None) -> str:
+    """Keep the new version strictly above `floor_tag` (e.g. the latest release).
+
+    Protects against a stale Cargo.toml in the checkout: if the repository has
+    already shipped v0.5.0 but the branch still says 0.4.1, publishing 0.4.2
+    would make the updater ignore the release entirely.
+    """
+    if not floor_tag:
+        return version
+    tag = floor_tag.strip().lstrip("v")
+    match = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:[-+].*)?", tag)
+    if not match:
+        return version
+    floor = tuple(int(part) for part in match.groups())
+    candidate = parse_semver(version)
+    if candidate > floor:
+        return version
+    print(
+        f"release: Cargo.toml says {version} but the release floor is "
+        f"{floor_tag}; using a patch above the floor"
+    )
+    return f"{floor[0]}.{floor[1]}.{floor[2] + 1}"
 
 
 def write_output(**values: str) -> None:
@@ -166,7 +193,7 @@ def main(argv: list[str]) -> None:
     else:
         notes = changelog_notes
 
-    version = next_version(previous, bump)
+    version = floor_with_tag(next_version(previous, bump), os.environ.get("KADRIN_VERSION_FLOOR"))
     tag = f"v{version}"
     today = datetime.date.today().isoformat()
 
