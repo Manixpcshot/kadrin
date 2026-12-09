@@ -17,7 +17,10 @@
 
 ## Unreleased
 
-_Nothing yet — add bullets here and the next push to main publishes a release._
+### Fixed
+
+- Confirm the release pipeline end to end: a plain changelog entry on main now
+  becomes v0.4.2 and the updater offers it to v0.4.0/v0.4.1 installs.
 
 ## 0.4.0 — 2026-12-09
 
