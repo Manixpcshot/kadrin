@@ -125,12 +125,14 @@ jobs:
               }
             }
 
-      - name: Attach executable to draft v0.2.0 release
+      - name: Attach executable to draft release
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $draft = gh release view v0.2.0 --repo "${{ github.repository }}" --json isDraft --jq .isDraft
-          if ($draft -eq "true") {
-            gh release upload v0.2.0 target/release/Kadrin.exe --repo "${{ github.repository }}" --clobber
+          $version = (Get-Content Cargo.toml | Select-String '^version = "([^"]+)"').Matches.Groups[1].Value
+          $tag = "v$version"
+          $draft = gh release view $tag --repo "${{ github.repository }}" --json isDraft --jq .isDraft
+          if ($LASTEXITCODE -eq 0 -and $draft -eq "true") {
+            gh release upload $tag target/release/Kadrin.exe --repo "${{ github.repository }}" --clobber
           }
