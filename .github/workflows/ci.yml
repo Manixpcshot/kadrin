@@ -6,8 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+# CI validates pull requests; publishing is handled by release.yml on main.
 permissions:
-  contents: write
+  contents: read
   issues: write
 
 concurrency:
@@ -124,35 +125,3 @@ jobs:
                 });
               }
             }
-
-      - name: Attach executable to release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const fs = require('fs');
-            const version = fs.readFileSync('Cargo.toml', 'utf8').match(/^version = "([^"]+)"/m)[1];
-            const tag = `v${version}`;
-            const releases = await github.rest.repos.listReleases({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              per_page: 100
-            });
-            const release = releases.data.find(candidate => candidate.draft && candidate.tag_name === tag);
-            if (!release) return;
-            const existing = release.assets.find(asset => asset.name === 'Kadrin.exe');
-            if (existing) {
-              await github.rest.repos.deleteReleaseAsset({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                asset_id: existing.id
-              });
-            }
-            await github.rest.repos.uploadReleaseAsset({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              release_id: release.id,
-              name: 'Kadrin.exe',
-              data: fs.readFileSync('target/release/Kadrin.exe'),
-              headers: {'content-type': 'application/octet-stream', 'content-length': fs.statSync('target/release/Kadrin.exe').size}
-            });

@@ -2,3 +2,7 @@
 *.mp4.partial
 .DS_Store
 Thumbs.db
+
+# Python caches from release tooling
+__pycache__/
+*.pyc

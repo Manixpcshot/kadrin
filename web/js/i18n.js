@@ -88,7 +88,7 @@ window.KADRIN_I18N = {
 
     // update dialog
     "A fresh version is ready": "نسخه تازه‌ای آماده است",
-    "v0.4.0 · you are on v0.3.0": "نسخه ۰٫۴٫۰ · شما روی ۰٫۳٫۰ هستید",
+    "v0.5.0 · you are on v0.4.0": "نسخه ۰٫۵٫۰ · شما روی ۰٫۴٫۰ هستید",
     "View release notes ↗": "یادداشت انتشار ↗",
     "Update now": "همین حالا به‌روزرسانی کن",
     "Later": "بعداً",
@@ -101,6 +101,6 @@ window.KADRIN_I18N = {
     "Cursor halo enabled": "هاله نشانگر روشن شد",
     "Cursor halo disabled": "هاله نشانگر خاموش شد",
     "Pause": "مکث",
-    "Kadrin v0.3.0": "کادرین نسخه ۰٫۳٫۰",
+    "Kadrin v0.4.0": "کادرین نسخه ۰٫۴٫۰",
   },
 };
