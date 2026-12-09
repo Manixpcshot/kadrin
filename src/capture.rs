@@ -7,7 +7,7 @@ use windows::Win32::Graphics::Gdi::{
     GetDC, GetMonitorInfoW, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
     DIB_RGB_COLORS, HDC, HBITMAP, HGDIOBJ, HMONITOR, MONITORINFO, SRCCOPY,
 };
-use windows::Win32::UI::Input::KeyboardAndMouse::GetCursorPos;
+use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
 #[derive(Clone, Debug)]
 pub struct Monitor {
@@ -18,21 +18,18 @@ pub struct Monitor {
     pub label: String,
 }
 
-impl Monitor {
-    pub fn resolution(&self) -> String {
-        format!("{}×{}", self.width, self.height)
-    }
-}
-
 pub fn list_monitors() -> windows::core::Result<Vec<Monitor>> {
     let mut monitors = Vec::new();
     unsafe {
-        EnumDisplayMonitors(
+        let succeeded = EnumDisplayMonitors(
             None,
             None,
             Some(enumerate_monitor),
             LPARAM(&mut monitors as *mut Vec<Monitor> as isize),
-        )?;
+        );
+        if !succeeded.as_bool() {
+            return Err(windows::core::Error::from_win32());
+        }
     }
     Ok(monitors)
 }
@@ -48,7 +45,7 @@ unsafe extern "system" fn enumerate_monitor(
         cbSize: size_of::<MONITORINFO>() as u32,
         ..Default::default()
     };
-    if GetMonitorInfoW(monitor, &mut info).is_ok() {
+    if GetMonitorInfoW(monitor, &mut info).as_bool() {
         let width = info.rcMonitor.right - info.rcMonitor.left;
         let height = info.rcMonitor.bottom - info.rcMonitor.top;
         monitors.push(Monitor {
@@ -93,7 +90,7 @@ impl ScreenCapture {
             if screen_dc.0.is_null() {
                 return Err(windows::core::Error::from_win32());
             }
-            let memory_dc = CreateCompatibleDC(Some(screen_dc));
+            let memory_dc = CreateCompatibleDC(screen_dc);
             if memory_dc.0.is_null() {
                 ReleaseDC(None, screen_dc);
                 return Err(windows::core::Error::from_win32());
@@ -117,7 +114,7 @@ impl ScreenCapture {
             };
             let mut pixels = ptr::null_mut();
             let bitmap = match CreateDIBSection(
-                Some(screen_dc),
+                screen_dc,
                 &bitmap_info,
                 DIB_RGB_COLORS,
                 &mut pixels,
@@ -151,7 +148,7 @@ impl ScreenCapture {
                 memory_dc,
                 bitmap,
                 previous_bitmap,
-                pixels,
+                pixels: pixels as *mut u8,
                 width: monitor.width,
                 height: monitor.height,
                 monitor,
@@ -162,12 +159,12 @@ impl ScreenCapture {
     pub fn capture(&mut self) -> windows::core::Result<()> {
         unsafe {
             BitBlt(
-                Some(self.memory_dc),
+                self.memory_dc,
                 0,
                 0,
                 self.width,
                 self.height,
-                Some(self.screen_dc),
+                self.screen_dc,
                 self.monitor.left,
                 self.monitor.top,
                 SRCCOPY,

@@ -4,7 +4,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use egui::{Color32, RichText, Ui};
+use egui::{Color32, RichText};
 
 use crate::capture::{list_monitors, Monitor};
 use crate::recorder::{spawn_recorder, RecorderEvent, RecordingSettings};

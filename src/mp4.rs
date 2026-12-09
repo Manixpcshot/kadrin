@@ -20,10 +20,15 @@ pub struct Mp4Writer<W: Write + Seek> {
 
 impl<W: Write + Seek> Mp4Writer<W> {
     pub fn create(mut writer: W, width: u32, height: u32) -> io::Result<Self> {
-        let ftyp = make_box(
-            b"ftyp",
-            &concat_bytes(b"isom", &512u32.to_be_bytes(), b"isom", b"iso2", b"mp41"),
-        );
+        let ftyp_payload = [
+            b"isom".as_slice(),
+            &512u32.to_be_bytes(),
+            b"isom",
+            b"iso2",
+            b"mp41",
+        ]
+        .concat();
+        let ftyp = make_box(b"ftyp", &ftyp_payload);
         writer.write_all(&ftyp)?;
 
         let mdat_start = writer.stream_position()?;
@@ -163,7 +168,7 @@ fn dinf() -> Vec<u8> {
     let mut dref_payload = Vec::with_capacity(8 + url.len());
     dref_payload.extend(1u32.to_be_bytes());
     dref_payload.extend(url);
-    let dref = make_box(b"dref", &full_box_bytes(b"dref", 0, 0, &dref_payload));
+    let dref = make_box(b"dref", &full_box_bytes(0, 0, &dref_payload));
     make_box(b"dinf", &dref)
 }
 
@@ -301,15 +306,11 @@ fn full_box(kind: &[u8; 4], version: u8, flags: u32, payload: &[u8]) -> Vec<u8> 
     make_box(kind, &body)
 }
 
-fn full_box_bytes(kind: &[u8; 4], version: u8, flags: u32, payload: &[u8]) -> Vec<u8> {
+fn full_box_bytes(version: u8, flags: u32, payload: &[u8]) -> Vec<u8> {
     let mut body = Vec::with_capacity(4 + payload.len());
     body.extend(((u32::from(version) << 24) | (flags & 0x00ff_ffff)).to_be_bytes());
     body.extend(payload);
     body
-}
-
-fn concat_bytes(a: &[u8], b: &[u8]) -> Vec<u8> {
-    [a, b].concat()
 }
 
 #[cfg(test)]
