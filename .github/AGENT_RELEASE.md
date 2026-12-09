@@ -8,9 +8,10 @@ release workflow bumps the version *before* compiling, every published
 
 ## Automatic path (default)
 
-Push to `main` → `release.yml` runs → if `CHANGELOG.md` has bullets under
-`## Unreleased`, it bumps, tests, builds, publishes `Kadrin.exe`, and commits
-`release: vX.Y.Z` back to `main`. Nothing else to do.
+Push to `main` → `release.yml` runs → tests, bumps (patch unless a
+`<!-- release: ... -->` marker says otherwise), builds, publishes `Kadrin.exe`,
+and commits `release: vX.Y.Z` back to `main`. **Every push produces a release**,
+so the updater always sees the change. Nothing else to do.
 
 ## Manual path (when working on a branch / PR)
 
@@ -20,7 +21,16 @@ Do this after the change is verified, so users actually receive it:
    bullets grouped under `### Added` / `### Changed` / `### Fixed`, and pick the
    bump with `<!-- release: patch|minor|major -->` (omit for minor).
 
-2. **Sanity-check the bump locally** (no Rust needed):
+2. **Format the Rust sources** — CI now fails instead of auto-committing:
+
+   ```bash
+   cargo fmt --all
+   ```
+
+   Without a local toolchain, a wasm rustfmt works: `npm i @scalar/rust-fmt`
+   then format `src/*.rs` (see the formatting note below).
+
+3. **Sanity-check the bump locally** (no Rust needed):
 
    ```bash
    tmp=$(mktemp -d)
@@ -31,17 +41,17 @@ Do this after the change is verified, so users actually receive it:
    Running it in place also works and writes the bump; undo with
    `git checkout -- Cargo.toml CHANGELOG.md`.
 
-3. **Merge the change to `main`** (squash or merge commit — either triggers the
+4. **Merge the change to `main`** (squash or merge commit — either triggers the
    release workflow).
 
-4. **Watch the release** and confirm the asset is attached:
+5. **Watch the release** and confirm the asset is attached:
 
    ```bash
    gh run list --workflow release.yml --limit 3
    gh release view --json tagName,isLatest,assets
    ```
 
-5. **Verify the updater sees it.** `isLatest` must be true, the tag must be
+6. **Verify the updater sees it.** `isLatest` must be true, the tag must be
    `vX.Y.Z`, and the assets must contain `Kadrin.exe`. The app's check is
    equivalent to:
 
@@ -66,8 +76,9 @@ because the updater compares versions, not release timestamps.
   running that version; a new patch release is the safe repair.
 - **Do not attach assets to a release by hand** — `ci.yml` no longer publishes,
   and hand-uploaded files skip the version bump, so the updater would ignore them.
-- **Docs/CI-only changes should not release.** Leave `## Unreleased` empty; the
-  workflow then exits with `released=false` and users are not interrupted.
+- **A plain push always releases (patch).** If you truly want a silent docs/CI
+  change, run the workflow manually with `bump = none` — but the default is to
+  ship, so users are never left on an old build.
 - **Version lives in one place:** `Cargo.toml`. Everything else
   (`env!("CARGO_PKG_VERSION")`, the sidebar label, the update dialog) reads it.
   The web studio's demo strings in `web/index.html` mirror the current version —
