@@ -41,8 +41,7 @@ impl ReleaseInfo {
         // `Kadrin-0.4.0.exe` are accepted too so a release can keep history
         self.assets.iter().find(|asset| {
             let name = asset.name.to_ascii_lowercase();
-            name == "kadrin.exe"
-                || (name.starts_with("kadrin-") && name.ends_with(".exe"))
+            name == "kadrin.exe" || (name.starts_with("kadrin-") && name.ends_with(".exe"))
         })
     }
 
