@@ -5,7 +5,7 @@ use windows::Win32::Foundation::{BOOL, LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, EnumDisplayMonitors,
     GetDC, GetMonitorInfoW, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB,
-    DIB_RGB_COLORS, HDC, HBITMAP, HGDIOBJ, HMONITOR, MONITORINFO, SRCCOPY,
+    DIB_RGB_COLORS, HBITMAP, HDC, HGDIOBJ, HMONITOR, MONITORINFO, SRCCOPY,
 };
 use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
 
@@ -53,12 +53,7 @@ unsafe extern "system" fn enumerate_monitor(
             top: info.rcMonitor.top,
             width,
             height,
-            label: format!(
-                "Display {} — {}×{}",
-                monitors.len() + 1,
-                width,
-                height
-            ),
+            label: format!("Display {} — {}×{}", monitors.len() + 1, width, height),
         });
     }
     BOOL(1)
@@ -251,19 +246,9 @@ fn draw_halo(pixels: &mut [u8], width: usize, height: usize, cursor_x: i32, curs
             }
 
             let ring = smoothstep(HALO_INNER_RADIUS - 1.0, HALO_INNER_RADIUS + 1.0, distance)
-                * (1.0
-                    - smoothstep(
-                        HALO_OUTER_RADIUS - 1.0,
-                        HALO_OUTER_RADIUS + 1.0,
-                        distance,
-                    ));
+                * (1.0 - smoothstep(HALO_OUTER_RADIUS - 1.0, HALO_OUTER_RADIUS + 1.0, distance));
             let glow = if distance > HALO_OUTER_RADIUS {
-                (1.0
-                    - smoothstep(
-                        HALO_OUTER_RADIUS,
-                        HALO_GLOW_RADIUS,
-                        distance,
-                    )) * 0.24
+                (1.0 - smoothstep(HALO_OUTER_RADIUS, HALO_GLOW_RADIUS, distance)) * 0.24
             } else {
                 0.0
             };
@@ -377,7 +362,9 @@ mod tests {
         draw_cursor_overlay(&mut without_halo, width, height, Some((48, 48)), false);
 
         let ring_pixel = ((48 * width) + 70) * 4;
-        assert!(with_halo[ring_pixel..ring_pixel + 3].iter().any(|byte| *byte > 0));
+        assert!(with_halo[ring_pixel..ring_pixel + 3]
+            .iter()
+            .any(|byte| *byte > 0));
         assert_eq!(without_halo[ring_pixel], 0);
         assert_eq!(without_halo[ring_pixel + 1], 0);
         assert_eq!(without_halo[ring_pixel + 2], 0);

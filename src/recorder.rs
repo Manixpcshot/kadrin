@@ -80,10 +80,15 @@ fn record_to_path(
     stop: Arc<AtomicBool>,
     events: Sender<RecorderEvent>,
 ) -> Result<(), String> {
-    let mut capture = ScreenCapture::new(settings.monitor.clone()).map_err(|error| error.to_string())?;
+    let mut capture =
+        ScreenCapture::new(settings.monitor.clone()).map_err(|error| error.to_string())?;
     let file = File::create(temporary_path).map_err(|error| error.to_string())?;
-    let mut writer = Mp4Writer::create(file, settings.monitor.width as u32, settings.monitor.height as u32)
-        .map_err(|error| error.to_string())?;
+    let mut writer = Mp4Writer::create(
+        file,
+        settings.monitor.width as u32,
+        settings.monitor.height as u32,
+    )
+    .map_err(|error| error.to_string())?;
 
     let frame_interval = Duration::from_secs_f64(1.0 / f64::from(FPS));
     let mut next_frame = Instant::now();
@@ -103,9 +108,15 @@ fn record_to_path(
             cursor,
             settings.halo_enabled,
         );
-        let jpeg = encode_jpeg(capture.pixels(), settings.monitor.width, settings.monitor.height)
-            .map_err(|error| format!("Could not encode a video frame: {error}"))?;
-        writer.push_frame(&jpeg).map_err(|error| error.to_string())?;
+        let jpeg = encode_jpeg(
+            capture.pixels(),
+            settings.monitor.width,
+            settings.monitor.height,
+        )
+        .map_err(|error| format!("Could not encode a video frame: {error}"))?;
+        writer
+            .push_frame(&jpeg)
+            .map_err(|error| error.to_string())?;
 
         frame_count += 1;
         if frame_count.is_multiple_of(15) {
@@ -130,7 +141,11 @@ fn record_to_path(
     Ok(())
 }
 
-fn encode_jpeg(bgra: &[u8], width: i32, height: i32) -> Result<Vec<u8>, jpeg_encoder::EncodingError> {
+fn encode_jpeg(
+    bgra: &[u8],
+    width: i32,
+    height: i32,
+) -> Result<Vec<u8>, jpeg_encoder::EncodingError> {
     let width = width as usize;
     let height = height as usize;
     let mut rgb = vec![0u8; width * height * 3];

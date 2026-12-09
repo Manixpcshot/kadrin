@@ -273,17 +273,7 @@ fn stss(frame_count: u32) -> Vec<u8> {
 }
 
 fn identity_matrix() -> [u8; 36] {
-    let values = [
-        0x0001_0000u32,
-        0,
-        0,
-        0,
-        0x0001_0000,
-        0,
-        0,
-        0,
-        0x4000_0000,
-    ];
+    let values = [0x0001_0000u32, 0, 0, 0, 0x0001_0000, 0, 0, 0, 0x4000_0000];
     let mut out = [0u8; 36];
     let (chunks, remainder) = out.as_chunks_mut::<4>();
     debug_assert!(remainder.is_empty());
@@ -334,10 +324,12 @@ mod tests {
         let mdat_start = 28;
         assert_eq!(&bytes[mdat_start..mdat_start + 4], &1u32.to_be_bytes());
         assert_eq!(&bytes[mdat_start + 4..mdat_start + 8], b"mdat");
-        let mdat_size = u64::from_be_bytes(
-            bytes[mdat_start + 8..mdat_start + 16].try_into().unwrap(),
+        let mdat_size =
+            u64::from_be_bytes(bytes[mdat_start + 8..mdat_start + 16].try_into().unwrap());
+        assert_eq!(
+            mdat_size,
+            16 + b"first-jpeg-frame".len() as u64 + b"second-jpeg-frame".len() as u64
         );
-        assert_eq!(mdat_size, 16 + b"first-jpeg-frame".len() as u64 + b"second-jpeg-frame".len() as u64);
 
         let moov_offset = mdat_start + mdat_size as usize;
         assert_eq!(&bytes[moov_offset + 4..moov_offset + 8], b"moov");

@@ -32,9 +32,8 @@ struct ActiveRecording {
 impl KadrinApp {
     pub fn new() -> Self {
         let monitors = list_monitors().unwrap_or_default();
-        let output_dir = dirs::video_dir().unwrap_or_else(|| {
-            std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
-        });
+        let output_dir = dirs::video_dir()
+            .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")));
         let status = if monitors.is_empty() {
             "No displays were found.".to_string()
         } else {
@@ -72,7 +71,8 @@ impl KadrinApp {
             return;
         };
         if !self.output_dir.is_dir() {
-            self.error = Some("The output folder does not exist. Choose another folder.".to_string());
+            self.error =
+                Some("The output folder does not exist. Choose another folder.".to_string());
             return;
         }
 
@@ -164,11 +164,7 @@ impl KadrinApp {
                     .width(280.0)
                     .show_ui(ui, |ui| {
                         for (index, monitor) in self.monitors.iter().enumerate() {
-                            ui.selectable_value(
-                                &mut self.selected_monitor,
-                                index,
-                                &monitor.label,
-                            );
+                            ui.selectable_value(&mut self.selected_monitor, index, &monitor.label);
                         }
                     });
             });
@@ -195,7 +191,10 @@ impl KadrinApp {
 
             ui.add_space(4.0);
             ui.add_enabled_ui(!self.is_recording(), |ui| {
-                ui.checkbox(&mut self.halo_enabled, "Cursor halo (included in the video)");
+                ui.checkbox(
+                    &mut self.halo_enabled,
+                    "Cursor halo (included in the video)",
+                );
             });
             ui.label(
                 RichText::new("The pointer and halo are drawn into the recording itself.")
@@ -213,18 +212,18 @@ impl KadrinApp {
                         .duration_since(self.started_at.unwrap_or_else(Instant::now));
                     ui.label(RichText::new(format_timer(elapsed)).size(38.0).monospace());
                     if stop_requested {
-                        ui.label(RichText::new("Finalizing MP4…").color(Color32::from_rgb(94, 234, 212)));
+                        ui.label(
+                            RichText::new("Finalizing MP4…").color(Color32::from_rgb(94, 234, 212)),
+                        );
                     } else {
                         ui.label(format!("Recording · {} frames", self.frame_count));
                     }
                 });
                 ui.add_space(10.0);
                 ui.vertical_centered(|ui| {
-                    let button = egui::Button::new(
-                        RichText::new("Stop recording").strong(),
-                    )
-                    .min_size(egui::vec2(210.0, 40.0))
-                    .fill(Color32::from_rgb(190, 55, 70));
+                    let button = egui::Button::new(RichText::new("Stop recording").strong())
+                        .min_size(egui::vec2(210.0, 40.0))
+                        .fill(Color32::from_rgb(190, 55, 70));
                     if ui.add_enabled(!stop_requested, button).clicked() {
                         self.stop_recording();
                     }
@@ -232,15 +231,10 @@ impl KadrinApp {
                 ctx.request_repaint_after(Duration::from_millis(100));
             } else {
                 ui.vertical_centered(|ui| {
-                    let button = egui::Button::new(
-                        RichText::new("Start recording").strong(),
-                    )
-                    .min_size(egui::vec2(210.0, 40.0))
-                    .fill(Color32::from_rgb(20, 125, 115));
-                    if ui
-                        .add_enabled(!self.monitors.is_empty(), button)
-                        .clicked()
-                    {
+                    let button = egui::Button::new(RichText::new("Start recording").strong())
+                        .min_size(egui::vec2(210.0, 40.0))
+                        .fill(Color32::from_rgb(20, 125, 115));
+                    if ui.add_enabled(!self.monitors.is_empty(), button).clicked() {
                         self.start_recording();
                     }
                 });
@@ -292,9 +286,7 @@ fn format_timer(duration: Duration) -> String {
 
 fn open_output_folder(path: &std::path::Path) {
     let folder = path.parent().unwrap_or(path);
-    let _ = std::process::Command::new("explorer")
-        .arg(folder)
-        .spawn();
+    let _ = std::process::Command::new("explorer").arg(folder).spawn();
 }
 
 #[cfg(test)]
