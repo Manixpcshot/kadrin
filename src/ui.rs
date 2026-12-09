@@ -25,10 +25,10 @@ const MUTED: Color32 = Color32::from_rgb(143, 155, 175);
 const FAINT: Color32 = Color32::from_rgb(91, 104, 126);
 const ACCENT: Color32 = Color32::from_rgb(45, 212, 191);
 const ACCENT_DARK: Color32 = Color32::from_rgb(18, 93, 86);
-const ACCENT_SOFT: Color32 = Color32::from_rgba_unmultiplied(45, 212, 191, 28);
+const ACCENT_SOFT: Color32 = Color32::from_rgb(16, 43, 43);
 const DANGER: Color32 = Color32::from_rgb(251, 113, 133);
 const DANGER_DARK: Color32 = Color32::from_rgb(136, 44, 62);
-const DANGER_SOFT: Color32 = Color32::from_rgba_unmultiplied(251, 113, 133, 28);
+const DANGER_SOFT: Color32 = Color32::from_rgb(55, 28, 39);
 const WARNING: Color32 = Color32::from_rgb(251, 191, 36);
 const SUCCESS: Color32 = Color32::from_rgb(74, 222, 128);
 
@@ -86,6 +86,11 @@ enum UpdateAction {
     Close,
 }
 
+enum RecordingCardAction {
+    Start,
+    Stop,
+}
+
 pub fn configure_theme(ctx: &egui::Context) {
     let mut visuals = egui::Visuals::dark();
     visuals.panel_fill = BACKGROUND;
@@ -94,24 +99,25 @@ pub fn configure_theme(ctx: &egui::Context) {
     visuals.override_text_color = Some(TEXT);
     visuals.widgets.noninteractive.rounding = Rounding::same(12.0);
     visuals.widgets.noninteractive.bg_fill = SURFACE_RAISED;
-    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT);
+    visuals.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, TEXT);
     visuals.widgets.inactive.rounding = Rounding::same(11.0);
     visuals.widgets.inactive.bg_fill = SURFACE_RAISED;
-    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0, MUTED);
+    visuals.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, MUTED);
     visuals.widgets.hovered.rounding = Rounding::same(11.0);
     visuals.widgets.hovered.bg_fill = SURFACE_HOVER;
-    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0, TEXT);
+    visuals.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, TEXT);
     visuals.widgets.active.rounding = Rounding::same(11.0);
     visuals.widgets.active.bg_fill = ACCENT_DARK;
-    visuals.widgets.active.fg_stroke = Stroke::new(1.0, Color32::WHITE);
+    visuals.widgets.active.fg_stroke = Stroke::new(1.0_f32, Color32::WHITE);
     visuals.selection.bg_fill = ACCENT_SOFT;
-    visuals.selection.stroke = Stroke::new(1.0, ACCENT);
+    visuals.selection.stroke = Stroke::new(1.0_f32, ACCENT);
     ctx.set_visuals(visuals);
 
-    let style = ctx.style_mut();
-    style.spacing.item_spacing = Vec2::new(10.0, 10.0);
-    style.spacing.button_padding = Vec2::new(15.0, 9.0);
-    style.spacing.interact_size.y = 34.0;
+    ctx.style_mut(|style| {
+        style.spacing.item_spacing = Vec2::new(10.0, 10.0);
+        style.spacing.button_padding = Vec2::new(15.0, 9.0);
+        style.spacing.interact_size.y = 34.0;
+    });
 }
 
 impl KadrinApp {
@@ -318,9 +324,9 @@ impl KadrinApp {
             .exact_width(236.0)
             .resizable(false)
             .frame(
-                egui::Frame::new()
+                egui::Frame::none()
                     .fill(SIDEBAR_BACKGROUND)
-                    .stroke(Stroke::new(1.0, BORDER)),
+                    .stroke(Stroke::new(1.0_f32, BORDER)),
             )
             .show(ctx, |ui| {
                 ui.add_space(4.0);
@@ -345,9 +351,9 @@ impl KadrinApp {
                 } else {
                     ("Ready", ACCENT)
                 };
-                egui::Frame::new()
+                egui::Frame::none()
                     .fill(SURFACE)
-                    .stroke(Stroke::new(1.0, BORDER))
+                    .stroke(Stroke::new(1.0_f32, BORDER))
                     .rounding(Rounding::same(14.0))
                     .inner_margin(Margin::symmetric(14.0, 13.0))
                     .show(ui, |ui| {
@@ -389,9 +395,9 @@ impl KadrinApp {
                 }
 
                 ui.add_space(24.0);
-                egui::Frame::new()
+                egui::Frame::none()
                     .fill(ACCENT_SOFT)
-                    .stroke(Stroke::new(1.0, Color32::from_rgba_unmultiplied(45, 212, 191, 48)))
+                    .stroke(Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(45, 212, 191, 48)))
                     .rounding(Rounding::same(14.0))
                     .inner_margin(Margin::symmetric(14.0, 13.0))
                     .show(ui, |ui| {
@@ -421,7 +427,7 @@ impl KadrinApp {
     fn show_studio(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default()
             .frame(
-                egui::Frame::new()
+                egui::Frame::none()
                     .fill(BACKGROUND)
                     .inner_margin(Margin::symmetric(24.0, 20.0)),
             )
@@ -467,7 +473,7 @@ impl KadrinApp {
                 });
 
                 ui.add_space(14.0);
-                show_recording_card(
+                let recording_action = show_recording_card(
                     ui,
                     self.is_recording(),
                     self.is_finalizing(),
@@ -475,9 +481,12 @@ impl KadrinApp {
                     self.stopped_at,
                     self.frame_count,
                     self.monitors.is_empty(),
-                    &mut self.start_recording,
-                    &mut self.stop_recording,
                 );
+                match recording_action {
+                    Some(RecordingCardAction::Start) => self.start_recording(),
+                    Some(RecordingCardAction::Stop) => self.stop_recording(),
+                    None => {}
+                }
 
                 if let Some(path) = &self.last_saved {
                     ui.add_space(12.0);
@@ -544,9 +553,9 @@ impl KadrinApp {
                         .filter(|body| !body.trim().is_empty())
                     {
                         ui.add_space(8.0);
-                        egui::Frame::new()
+                        egui::Frame::none()
                             .fill(PREVIEW_BACKGROUND)
-                            .stroke(Stroke::new(1.0, BORDER))
+                            .stroke(Stroke::new(1.0_f32, BORDER))
                             .rounding(Rounding::same(12.0))
                             .inner_margin(Margin::symmetric(14.0, 12.0))
                             .show(ui, |ui| {
@@ -697,18 +706,18 @@ fn update_window() -> egui::Window<'static> {
         .resizable(false)
         .title_bar(false)
         .frame(
-            egui::Frame::new()
+            egui::Frame::none()
                 .fill(SURFACE)
-                .stroke(Stroke::new(1.0, BORDER))
+                .stroke(Stroke::new(1.0_f32, BORDER))
                 .rounding(Rounding::same(20.0))
                 .inner_margin(Margin::symmetric(22.0, 20.0)),
         )
 }
 
 fn show_preview_card(ui: &mut egui::Ui, width: f32, monitor: Option<&Monitor>) {
-    egui::Frame::new()
+    egui::Frame::none()
         .fill(SURFACE)
-        .stroke(Stroke::new(1.0, BORDER))
+        .stroke(Stroke::new(1.0_f32, BORDER))
         .rounding(Rounding::same(18.0))
         .inner_margin(Margin::symmetric(18.0, 16.0))
         .show(ui, |ui| {
@@ -742,21 +751,21 @@ fn show_preview_card(ui: &mut egui::Ui, width: f32, monitor: Option<&Monitor>) {
             painter.rect_stroke(
                 rect,
                 Rounding::same(14.0),
-                Stroke::new(1.0, Color32::from_rgb(31, 42, 60)),
+                Stroke::new(1.0_f32, Color32::from_rgb(31, 42, 60)),
             );
 
             for index in 1..8 {
                 let x = rect.left() + rect.width() * index as f32 / 8.0;
                 painter.line_segment(
                     [Pos2::new(x, rect.top()), Pos2::new(x, rect.bottom())],
-                    Stroke::new(1.0, Color32::from_rgba_unmultiplied(80, 100, 130, 16)),
+                    Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(80, 100, 130, 16)),
                 );
             }
             for index in 1..5 {
                 let y = rect.top() + rect.height() * index as f32 / 5.0;
                 painter.line_segment(
                     [Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
-                    Stroke::new(1.0, Color32::from_rgba_unmultiplied(80, 100, 130, 16)),
+                    Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(80, 100, 130, 16)),
                 );
             }
 
@@ -772,26 +781,26 @@ fn show_preview_card(ui: &mut egui::Ui, width: f32, monitor: Option<&Monitor>) {
                 Rounding::same(8.0),
                 Color32::from_rgba_unmultiplied(45, 212, 191, 18),
             );
-            painter.rect_stroke(monitor_rect, Rounding::same(8.0), Stroke::new(2.0, ACCENT));
+            painter.rect_stroke(monitor_rect, Rounding::same(8.0), Stroke::new(2.0_f32, ACCENT));
             painter.line_segment(
                 [
                     Pos2::new(center.x, monitor_rect.bottom()),
                     Pos2::new(center.x, monitor_rect.bottom() + 13.0),
                 ],
-                Stroke::new(2.0, ACCENT),
+                Stroke::new(2.0_f32, ACCENT),
             );
             painter.line_segment(
                 [
                     Pos2::new(center.x - 22.0, monitor_rect.bottom() + 13.0),
                     Pos2::new(center.x + 22.0, monitor_rect.bottom() + 13.0),
                 ],
-                Stroke::new(2.0, ACCENT),
+                Stroke::new(2.0_f32, ACCENT),
             );
 
             painter.circle_stroke(
                 center + Vec2::new(27.0, -18.0),
                 15.0,
-                Stroke::new(2.0, Color32::from_rgba_unmultiplied(45, 212, 191, 110)),
+                Stroke::new(2.0_f32, Color32::from_rgba_unmultiplied(45, 212, 191, 110)),
             );
             painter.circle_filled(center + Vec2::new(27.0, -18.0), 4.0, ACCENT);
 
@@ -834,9 +843,9 @@ fn show_settings_card(
     recording: bool,
     error: &mut Option<String>,
 ) {
-    egui::Frame::new()
+    egui::Frame::none()
         .fill(SURFACE)
-        .stroke(Stroke::new(1.0, BORDER))
+        .stroke(Stroke::new(1.0_f32, BORDER))
         .rounding(Rounding::same(18.0))
         .inner_margin(Margin::symmetric(18.0, 16.0))
         .show(ui, |ui| {
@@ -876,9 +885,9 @@ fn show_settings_card(
             ui.add_space(14.0);
             ui.label(RichText::new("Save location").small().color(MUTED));
             ui.add_space(6.0);
-            egui::Frame::new()
+            egui::Frame::none()
                 .fill(PREVIEW_BACKGROUND)
-                .stroke(Stroke::new(1.0, BORDER))
+                .stroke(Stroke::new(1.0_f32, BORDER))
                 .rounding(Rounding::same(11.0))
                 .inner_margin(Margin::symmetric(11.0, 10.0))
                 .show(ui, |ui| {
@@ -946,12 +955,11 @@ fn show_recording_card(
     stopped_at: Option<Instant>,
     frame_count: usize,
     no_monitors: bool,
-    start: &mut impl FnMut(),
-    stop: &mut impl FnMut(),
-) {
-    egui::Frame::new()
+) -> Option<RecordingCardAction> {
+    let mut action = None;
+    egui::Frame::none()
         .fill(SURFACE)
-        .stroke(Stroke::new(1.0, BORDER))
+        .stroke(Stroke::new(1.0_f32, BORDER))
         .rounding(Rounding::same(18.0))
         .inner_margin(Margin::symmetric(20.0, 16.0))
         .show(ui, |ui| {
@@ -994,9 +1002,9 @@ fn show_recording_card(
                         .min_size(Vec2::new(196.0, 48.0))
                         .rounding(Rounding::same(13.0))
                         .fill(if finalizing { DANGER_DARK } else { DANGER })
-                        .stroke(Stroke::new(0.0, Color32::TRANSPARENT));
+                        .stroke(Stroke::new(0.0_f32, Color32::TRANSPARENT));
                         if ui.add_enabled(!finalizing, button).clicked() {
-                            stop();
+                            action = Some(RecordingCardAction::Stop);
                         }
                     } else {
                         let button = egui::Button::new(
@@ -1007,20 +1015,21 @@ fn show_recording_card(
                         .min_size(Vec2::new(196.0, 48.0))
                         .rounding(Rounding::same(13.0))
                         .fill(if no_monitors { ACCENT_DARK } else { ACCENT })
-                        .stroke(Stroke::new(0.0, Color32::TRANSPARENT));
+                        .stroke(Stroke::new(0.0_f32, Color32::TRANSPARENT));
                         if ui.add_enabled(!no_monitors, button).clicked() {
-                            start();
+                            action = Some(RecordingCardAction::Start);
                         }
                     }
                 });
             });
         });
+    action
 }
 
 fn show_recent_recording(ui: &mut egui::Ui, path: &std::path::Path) {
-    egui::Frame::new()
+    egui::Frame::none()
         .fill(SURFACE)
-        .stroke(Stroke::new(1.0, BORDER))
+        .stroke(Stroke::new(1.0_f32, BORDER))
         .rounding(Rounding::same(14.0))
         .inner_margin(Margin::symmetric(16.0, 12.0))
         .show(ui, |ui| {
@@ -1050,7 +1059,7 @@ fn show_recent_recording(ui: &mut egui::Ui, path: &std::path::Path) {
 }
 
 fn error_banner(ui: &mut egui::Ui, message: &str) {
-    egui::Frame::new()
+    egui::Frame::none()
         .fill(DANGER_SOFT)
         .stroke(Stroke::new(
             1.0,
@@ -1064,7 +1073,7 @@ fn error_banner(ui: &mut egui::Ui, message: &str) {
 }
 
 fn status_pill(ui: &mut egui::Ui, label: &str, color: Color32) {
-    egui::Frame::new()
+    egui::Frame::none()
         .fill(Color32::from_rgba_unmultiplied(
             color.r(),
             color.g(),
@@ -1083,9 +1092,9 @@ fn status_pill(ui: &mut egui::Ui, label: &str, color: Color32) {
 }
 
 fn preview_badge(ui: &mut egui::Ui, label: &str) {
-    egui::Frame::new()
+    egui::Frame::none()
         .fill(SURFACE_RAISED)
-        .stroke(Stroke::new(1.0, BORDER))
+        .stroke(Stroke::new(1.0_f32, BORDER))
         .rounding(Rounding::same(8.0))
         .inner_margin(Margin::symmetric(9.0, 4.0))
         .show(ui, |ui| {
@@ -1110,7 +1119,7 @@ fn format_button(
     let stroke = if selected { ACCENT } else { BORDER };
     ui.painter().rect_filled(rect, Rounding::same(11.0), fill);
     ui.painter()
-        .rect_stroke(rect, Rounding::same(11.0), Stroke::new(1.0, stroke));
+        .rect_stroke(rect, Rounding::same(11.0), Stroke::new(1.0_f32, stroke));
     ui.painter().text(
         Pos2::new(rect.left() + 12.0, rect.top() + 10.0),
         Align2::LEFT_TOP,
@@ -1139,7 +1148,7 @@ fn toggle_row(
         ui.allocate_exact_size(Vec2::new(ui.available_width(), 54.0), Sense::click());
     let painter = ui.painter();
     painter.rect_filled(rect, Rounding::same(12.0), PREVIEW_BACKGROUND);
-    painter.rect_stroke(rect, Rounding::same(12.0), Stroke::new(1.0, BORDER));
+    painter.rect_stroke(rect, Rounding::same(12.0), Stroke::new(1.0_f32, BORDER));
     painter.text(
         Pos2::new(rect.left() + 13.0, rect.top() + 9.0),
         Align2::LEFT_TOP,
@@ -1187,7 +1196,7 @@ fn primary_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> bool {
             .min_size(Vec2::new(126.0, 40.0))
             .rounding(Rounding::same(11.0))
             .fill(ACCENT)
-            .stroke(Stroke::new(0.0, Color32::TRANSPARENT)),
+            .stroke(Stroke::new(0.0_f32, Color32::TRANSPARENT)),
     )
     .clicked()
 }
@@ -1199,7 +1208,7 @@ fn secondary_button(ui: &mut egui::Ui, label: &str, enabled: bool) -> bool {
             .min_size(Vec2::new(92.0, 40.0))
             .rounding(Rounding::same(11.0))
             .fill(SURFACE_RAISED)
-            .stroke(Stroke::new(1.0, BORDER)),
+            .stroke(Stroke::new(1.0_f32, BORDER)),
     )
     .clicked()
 }
