@@ -8,6 +8,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 concurrency:
   group: windows-ci-${{ github.ref }}
@@ -27,7 +28,18 @@ jobs:
         run: cargo fmt --all
 
       - name: Run Clippy
-        run: cargo clippy --all-targets -- -D warnings
+        id: clippy
+        run: |
+          cargo clippy --all-targets -- -D warnings *> clippy.log
+          $code = $LASTEXITCODE
+          Get-Content clippy.log
+          exit $code
+
+      - name: Publish Clippy diagnostics
+        if: always() && steps.clippy.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh issue create --title "CI diagnostics ${{ github.run_id }}" --body-file clippy.log
 
       - name: Run tests
         run: cargo test --release
