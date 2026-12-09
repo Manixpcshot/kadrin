@@ -50,7 +50,26 @@ jobs:
             });
 
       - name: Run tests
-        run: cargo test --release
+        id: tests
+        run: |
+          cargo test --release *> test.log
+          $code = $LASTEXITCODE
+          Get-Content test.log
+          exit $code
+
+      - name: Publish test diagnostics
+        if: always() && steps.tests.outcome == 'failure'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const body = fs.readFileSync('test.log', 'utf8').slice(-60000);
+            await github.rest.issues.create({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              title: `Test diagnostics ${context.runId}`,
+              body: body || 'Tests failed without producing a log.'
+            });
 
       - name: Build Kadrin.exe
         run: cargo build --release
