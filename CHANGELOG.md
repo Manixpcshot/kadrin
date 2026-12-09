@@ -15,12 +15,16 @@
 - `--bump major|minor|patch` for `scripts/bump_version.py`, used by the
   workflow's manual dispatch.
 
-## Unreleased
+## 0.5.0 — 2026-12-09
 
 ### Fixed
 
 - Confirm the release pipeline end to end: a plain changelog entry on main now
   becomes v0.4.2 and the updater offers it to v0.4.0/v0.4.1 installs.
+
+## Unreleased
+
+_Nothing yet — add bullets here and the next push to main publishes a release._
 
 ## 0.4.0 — 2026-12-09
 
