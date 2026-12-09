@@ -34,7 +34,7 @@ impl<W: Write + Seek> Mp4Writer<W> {
         let mdat_start = writer.stream_position()?;
         // An extended-size mdat box lets us stream frames without seeking back
         // to patch a 32-bit size after every frame.
-        writer.write_all(&1u64.to_be_bytes())?;
+        writer.write_all(&1u32.to_be_bytes())?;
         writer.write_all(b"mdat")?;
         let mdat_size_position = writer.stream_position()?;
         writer.write_all(&0u64.to_be_bytes())?;
