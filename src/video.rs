@@ -10,9 +10,19 @@
 //! plus an `AVCDecoderConfigurationRecord` for the `avcC` box.
 
 use oxideav_core::{
-    CodecId, CodecOptions, CodecParameters, Encoder as CoreEncoder, Error, Frame, PixelFormat,
-    Rational, VideoFrame, VideoPlane,
+    CodecId, CodecOptions, CodecParameters, Encoder as CoreEncoder, Error, ExecutionContext, Frame,
+    PixelFormat, Rational, VideoFrame, VideoPlane,
 };
+
+/// Hard ceiling on coded pixels, independent of what the display reports.
+///
+/// A pure-Rust encoder cannot spend real time on 4K of screen content, so the
+/// picture is scaled down to this budget (and the take's aspect ratio kept).
+/// 1920×1080 is what "record my screen" means to every viewer anyway.
+const MAX_CODED_PIXELS: u64 = 1920 * 1080;
+
+/// Never go below this: a tiny window should still be legible.
+const MIN_CODED_WIDTH: u32 = 320;
 
 /// One encoded access unit, ready to be written as one MP4 sample.
 #[derive(Clone, Debug)]
@@ -35,6 +45,9 @@ pub struct VideoEncoder {
     height: u32,
     /// Reused between frames: two allocations saved per captured frame.
     yuv: Vec<u8>,
+    /// Coded size as `(width, height)` below the display's, when the display
+    /// is bigger than [`MAX_CODED_PIXELS`].
+    scale: f32,
 }
 
 impl VideoEncoder {
@@ -47,10 +60,7 @@ impl VideoEncoder {
         bitrate: u32,
         keyframe_every: u32,
     ) -> Result<Self, String> {
-        // H.264 4:2:0 codes whole macroblocks and needs even dimensions; odd
-        // displays are cropped by one pixel rather than refused.
-        let width = (width & !1).max(2);
-        let height = (height & !1).max(2);
+        let (width, height, scale) = coded_dimensions(width, height)?;
 
         let mut params = CodecParameters::video(CodecId::new("h264"));
         params.width = Some(width);
@@ -71,10 +81,21 @@ impl VideoEncoder {
             // decoded by everything, including old hardware players. Screen
             // content does not benefit from CABAC enough to pay for it.
             .set("profile", "baseline")
-            .set("cabac", "false");
+            .set("cabac", "false")
+            // Screen content is mostly flat, so capping the quantiser is what
+            // keeps text sharp; without it constant bitrate spends the budget
+            // on noise a still desktop does not contain.
+            .set("qp", "20");
 
-        let inner = oxideav_h264::h264_encoder::make_encoder(&params)
+        let mut inner = oxideav_h264::h264_encoder::make_encoder(&params)
             .map_err(|error| format!("Could not start the H.264 encoder: {error}"))?;
+        // The motion search is what costs the milliseconds, and this encoder
+        // can spread it over the machine's cores. Packets come out identical
+        // to a serial run, so this is free throughput.
+        let workers = std::thread::available_parallelism()
+            .map(std::num::NonZeroUsize::get)
+            .unwrap_or(1);
+        inner.set_execution_context(&ExecutionContext::with_threads(workers));
 
         Ok(Self {
             inner,
@@ -83,6 +104,7 @@ impl VideoEncoder {
             width,
             height,
             yuv: Vec::new(),
+            scale,
         })
     }
 
@@ -92,6 +114,12 @@ impl VideoEncoder {
 
     pub fn height(&self) -> u32 {
         self.height
+    }
+
+    /// `true` when the displayed size is bigger than what is being coded, so a
+    /// caller can say so instead of silently shipping a smaller picture.
+    pub fn is_downscaled(&self) -> bool {
+        self.scale < 1.0
     }
 
     /// The `avcC` payload. Empty until the first frame has been encoded.
@@ -208,21 +236,28 @@ fn bgra_to_yuv420(
     v_plane: &mut [u8],
 ) {
     let chroma_width = width / 2;
+    // Where each coded column starts in the (possibly unwrapped) source. When
+    // the coded size equals the display size this is the identity, and if the
+    // display is smaller the index is simply clamped: no frame is ever read
+    // out of bounds.
+    let columns: Vec<usize> = (0..width)
+        .map(|x| (x * source_width / width).min(source_width - 1))
+        .collect();
 
     for y in 0..height {
         // A display taller than the coded height (odd size) repeats the last
         // row rather than leaving it black.
-        let source_y = y.min(source_height - 1);
+        let source_y = (y * source_height / height).min(source_height - 1);
         let row = source_y * source_width;
-        for x in 0..width {
-            let source_x = x.min(source_width - 1);
-            let index = (row + source_x) * 4;
+        let luma_row = &mut y_plane[y * width..(y + 1) * width];
+        for (x, luma) in luma_row.iter_mut().enumerate() {
+            let index = (row + columns[x]) * 4;
             let (r, g, b) = if index + 2 < bgra.len() {
                 (bgra[index + 2], bgra[index + 1], bgra[index])
             } else {
                 (0, 0, 0)
             };
-            y_plane[y * width + x] =
+            *luma =
                 clamp_u8(16.0 + 0.257 * f32::from(r) + 0.504 * f32::from(g) + 0.098 * f32::from(b));
 
             // One chroma sample covers a 2×2 block; sample the top-left pixel
@@ -239,6 +274,37 @@ fn bgra_to_yuv420(
             }
         }
     }
+}
+
+/// The size the encoder will actually code for a display of this size.
+///
+/// Public so the recorder can size its bitrate budget before it builds an
+/// encoder.
+pub fn coded_size(width: u32, height: u32) -> Result<(u32, u32), String> {
+    coded_dimensions(width, height).map(|(width, height, _)| (width, height))
+}
+
+/// The size the encoder will actually code, and the factor it is scaled by.
+///
+/// H.264 4:2:0 codes whole macroblocks, so dimensions are evened down; and a
+/// display bigger than [`MAX_CODED_PIXELS`] is scaled to fit that budget so a
+/// take can keep up with the clock instead of dropping frames.
+fn coded_dimensions(width: u32, height: u32) -> Result<(u32, u32, f32), String> {
+    if width < 2 || height < 2 {
+        return Err("The display reported a degenerate size".to_string());
+    }
+    let pixels = u64::from(width) * u64::from(height);
+    if pixels <= MAX_CODED_PIXELS {
+        // Small enough to code as it is. Padding a narrow display up to the
+        // floor would invent pixels and cost capture time for nothing.
+        return Ok((width & !1, height & !1, 1.0));
+    }
+    let scale = (MAX_CODED_PIXELS as f64 / pixels as f64).sqrt() as f32;
+    // The floor only caps how far a *large* display is shrunk; it never grows
+    // one.
+    let width = ((width as f32 * scale) as u32).clamp(MIN_CODED_WIDTH.min(width), width);
+    let height = ((height as f32 * scale) as u32).clamp(2, height);
+    Ok((width & !1, height & !1, scale))
 }
 
 fn clamp_u8(value: f32) -> u8 {
@@ -328,5 +394,35 @@ mod tests {
     fn odd_sizes_are_rounded_down_to_whole_macroblocks() {
         let encoder = VideoEncoder::new(1919, 1079, 30, 1_000_000, 2).expect("the encoder starts");
         assert_eq!((encoder.width(), encoder.height()), (1918, 1078));
+        assert!(!encoder.is_downscaled(), "1080p is coded as it is");
+    }
+
+    #[test]
+    fn a_4k_display_is_coded_at_1080p_and_keeps_its_shape() {
+        let mut encoder =
+            VideoEncoder::new(3840, 2160, 30, 8_000_000, 2).expect("the encoder starts");
+        assert_eq!((encoder.width(), encoder.height()), (1920, 1080));
+        assert!(encoder.is_downscaled());
+
+        // The frame it would have received is four times too big for the coded
+        // plane, and reading it must not go out of bounds or lose the picture.
+        let frame = vec![200u8; 3840 * 2160 * 4];
+        let samples = encoder
+            .encode(&frame, 3840, 2160)
+            .expect("a 4K frame scales into 1080p");
+        assert!(!samples.is_empty(), "a picture came out");
+    }
+
+    #[test]
+    fn a_narrow_display_is_never_scaled_or_padded() {
+        // Below the floor, and below the pixel budget: coded as it is. Growing
+        // it would invent pixels and cost capture time for nothing.
+        let (width, height, scale) = coded_dimensions(200, 120).expect("a size");
+        assert_eq!((width, height), (200, 120));
+        assert_eq!(scale, 1.0);
+        // An ultrawide display: it fits the pixel budget, and stays wide.
+        let (width, height, _) = coded_dimensions(5120, 1440).expect("a size");
+        assert!(u64::from(width) * u64::from(height) <= MAX_CODED_PIXELS + 2048);
+        assert!(width > height * 3, "the aspect ratio is kept");
     }
 }

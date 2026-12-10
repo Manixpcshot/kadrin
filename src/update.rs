@@ -266,12 +266,42 @@ pub fn install_update(downloaded_path: &Path) -> Result<PathBuf, String> {
 
     let ready = ready_path(std::process::id());
     let _ = fs::remove_file(&ready);
+    let log = log_path();
+    let _ = fs::remove_file(&log);
     let script = install_script(downloaded_path, &current_exe, std::process::id(), &ready);
     let script_path =
         std::env::temp_dir().join(format!("Kadrin-update-{}.ps1", std::process::id()));
     fs::write(&script_path, script).map_err(|error| error.to_string())?;
 
-    Command::new("powershell.exe")
+    // "Install" only works when there is an installed copy to replace. Running
+    // from a build directory or a downloaded zip would otherwise overwrite that
+    // file and look like *this* window came back — the most confusing possible
+    // outcome. Hand the file over to Explorer, which is what a download manager
+    // does, and say where it went.
+    if !is_installed(&current_exe) {
+        let _ = fs::remove_file(&script_path);
+        let name = downloaded_path
+            .file_name()
+            .map(|name| name.to_owned())
+            .unwrap_or_else(|| std::ffi::OsString::from("Kadrin.exe"));
+        let target = std::env::temp_dir().join(name);
+        if fs::rename(downloaded_path, &target).is_err() {
+            fs::copy(downloaded_path, &target).map_err(|error| error.to_string())?;
+            let _ = fs::remove_file(downloaded_path);
+        }
+        // Selected in Explorer, so the user sees which file to open instead of
+        // hunting for it.
+        let _ = Command::new("explorer.exe")
+            .arg(format!("/select,{}", target.display()))
+            .spawn();
+        return Err(format!(
+            "Kadrin is running from a folder where an update cannot be installed, so the new \
+version was saved as {}. Close this window and open that file.",
+            target.display()
+        ));
+    }
+
+    let mut child = Command::new("powershell.exe")
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -285,7 +315,56 @@ pub fn install_update(downloaded_path: &Path) -> Result<PathBuf, String> {
         .spawn()
         .map_err(|error| format!("Could not start the update helper: {error}"))?;
 
+    // If the helper is dead on arrival there is no point closing this window
+    // and waiting for a handshake that will never come.
+    std::thread::sleep(Duration::from_millis(300));
+    if let Ok(Some(status)) = child.try_wait() {
+        let detail = fs::read_to_string(&log).unwrap_or_default();
+        return Err(if detail.trim().is_empty() {
+            format!("The update helper stopped immediately ({status}). Try again.")
+        } else {
+            format!(
+                "The update helper could not install the update: {}",
+                detail.trim()
+            )
+        });
+    }
+
     Ok(ready)
+}
+
+/// A signed-in-user install: the executable lives under a program directory and
+/// the folder can be written to. Anything else (a build output, a zip folder, a
+/// repo checkout) is not something an update should silently replace.
+fn is_installed(exe: &Path) -> bool {
+    let Some(folder) = exe.parent() else {
+        return false;
+    };
+    let folder = folder.to_string_lossy().to_ascii_lowercase();
+    let installed_shape = ["\\appdata\\local\\", "\\program files", "\\programs\\"]
+        .iter()
+        .any(|marker| folder.contains(marker));
+    installed_shape && folder_allows_writes(exe)
+}
+
+fn folder_allows_writes(exe: &Path) -> bool {
+    let Some(folder) = exe.parent() else {
+        return false;
+    };
+    let probe = folder.join(format!(".kadrin-write-test-{}", std::process::id()));
+    match fs::write(&probe, b"ok") {
+        Ok(()) => {
+            let _ = fs::remove_file(&probe);
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// Where the helper records why it failed, if it did. Read only when the helper
+/// exits early, so a successful update leaves nothing behind.
+fn log_path() -> PathBuf {
+    std::env::temp_dir().join("Kadrin-update-error.log")
 }
 
 /// Where the helper drops its "I am waiting for you to quit" file.

@@ -13,12 +13,22 @@
   Kadrin never quit. The helper now announces that it is ready, the app waits
   for that handshake, shows "restarting" and exits, and the swap retries while
   Windows releases the old executable.
+- **Auto-update could not reach an installed copy.** If Kadrin was running from
+  a build folder or a downloaded zip, the update replaced *that* file and the
+  same window opened again. An update now only swaps an installed copy; from
+  anywhere else it saves the new build, selects it in Explorer and says so, and
+  a helper that dies immediately reports the reason it wrote instead of leaving
+  the window waiting forever.
 
 ### Changed
 
 - **Much less lag.** The video path is Baseline/CAVLC H.264 at the fastest
   search effort, and every sample carries the time it really covered, so a
-  dropped frame no longer makes the video outrun its audio.
+  dropped frame no longer makes the video outrun its audio. The encoder's
+  motion search now runs on every core, the quantiser is capped so flat desktop
+  content stays sharp, and a display larger than 1080p is coded at 1080p (with
+  the take's aspect ratio) so a 4K desktop cannot blow the frame budget — the
+  popup says so once at the start.
 - The preview stays a small JPEG (one image, not a stream), but the video track
   no longer pays for a JPEG per frame.
 

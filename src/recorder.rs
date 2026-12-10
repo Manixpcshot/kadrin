@@ -19,7 +19,7 @@ use crate::capture::{draw_cursor_overlay, ScreenCapture};
 use crate::model::{DiskFormat, DiskRecordingSettings};
 use crate::session::{output_path, partial_path};
 use crate::sink::{open_sink, VideoSink};
-use crate::video::{EncodedSample, VideoEncoder};
+use crate::video::{coded_size as coded_display_size, EncodedSample, VideoEncoder};
 
 pub const FPS: u32 = 30;
 /// A light preview frame every N frames. It is encoded on this thread, so the
@@ -145,8 +145,19 @@ pub fn record_to_path(
 
     let width = settings.monitor.width.max(0) as u32;
     let height = settings.monitor.height.max(0) as u32;
-    let bitrate = video_bitrate(width, height, settings.fps, settings.quality);
+    // The budget follows the size the encoder actually codes: a 4K display is
+    // scaled down, and paying 4K's bitrate for a 1080p stream would only make
+    // the file bigger.
+    let (coded_width, coded_height) = coded_display_size(width, height)?;
+    let bitrate = video_bitrate(coded_width, coded_height, settings.fps, settings.quality);
     let encoder = VideoEncoder::new(width, height, settings.fps, bitrate, KEYFRAME_SECONDS)?;
+    if encoder.is_downscaled() {
+        // Said once, at the start, so a smaller-than-display file is never a
+        // surprise. This is the price of encoding on the CPU in real time.
+        let _ = events.send(RecorderEvent::Warning(format!(
+            "This display is recorded at {coded_width}×{coded_height} to keep the capture smooth."
+        )));
+    }
 
     let config = PipelineConfig {
         width: settings.monitor.width as usize,
@@ -564,10 +575,13 @@ pub fn smoke_test() -> Result<(), String> {
     for format in [DiskFormat::Mp4, DiskFormat::Mkv] {
         let directory = std::env::temp_dir();
         let path = directory.join(format!("kadrin-smoke.{}", format.extension()));
+        // The container must describe the coded picture, not the display: on a
+        // scaled-down display those differ, and a header that lies is a file
+        // whose playback is wrong. This is exactly what the smoke test is for.
         let mut sink = open_sink(
             File::create(&path).map_err(|error| error.to_string())?,
-            monitor.width as u32,
-            monitor.height as u32,
+            encoder.width(),
+            encoder.height(),
             format,
             &config,
             None,

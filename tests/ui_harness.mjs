@@ -107,6 +107,11 @@ function fakeEngine(overrides = {}) {
         case "ignore_update":
           engine.ignored = args.tag;
           return null;
+        case "install_update":
+          // A machine where Kadrin is not installed: the engine saves the new
+          // build and says where, and the card must say the same thing.
+          if (engine.installError) throw new Error(engine.installError);
+          return "v0.5.4";
         default:
           return null;
       }
@@ -437,6 +442,24 @@ test("an available update offers the install button", async () => {
     assert.equal(document.querySelector("#update-action").hidden, false);
     assert.equal(document.querySelector("#update-skip").hidden, false, "the version can be skipped");
     assert.match(document.querySelector("#update-text").textContent, /۰٫۵٫۴/);
+  } finally {
+    restore();
+  }
+});
+
+test("a failed install shows the engine's own reason, not a generic one", async () => {
+  const { dom, engine, restore } = await boot();
+  try {
+    const { document } = dom.window;
+    await new Promise((resolve) => setTimeout(resolve, 140));
+    engine.installError =
+      "Kadrin is running from a folder where an update cannot be installed, so the new version was saved as C:\\Temp\\Kadrin.exe.";
+    document.querySelector("#update-action").click();
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    assert.equal(document.querySelector("#update-card").dataset.state, "error");
+    const text = document.querySelector("#update-text").textContent;
+    assert.match(text, /C:\\Temp\\Kadrin\.exe/, "the saved file is named: " + text);
   } finally {
     restore();
   }
