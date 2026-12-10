@@ -59,7 +59,7 @@ function fakeEngine(overrides = {}) {
     theme: "night",
     simpleMode: true,
     quality: 82,
-    audioSystem: true,
+    audioSystem: false,
     audioMicrophone: false,
     audioBitrate: 128000,
     systemGain: 1,

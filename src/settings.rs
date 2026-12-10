@@ -45,7 +45,7 @@ impl Default for Settings {
             theme: "night".to_string(),
             simple_mode: true,
             quality: 82,
-            audio_system: true,
+            audio_system: false,
             audio_microphone: false,
             audio_bitrate: 128_000,
             system_gain: 1.0,

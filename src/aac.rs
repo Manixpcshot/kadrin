@@ -29,7 +29,7 @@ impl AacEncoder {
         let mut params = CodecParameters::audio(CodecId::new("aac"));
         params.sample_rate = Some(SAMPLE_RATE);
         params.channels = Some(CHANNELS);
-        params.sample_format = Some(SampleFormat::F32);
+        params.sample_format = Some(SampleFormat::S16);
         params.channel_layout = Some(ChannelLayout::Stereo);
         params.bit_rate = Some(u64::from(bitrate));
         let inner = make_encoder(&params).map_err(|error| error.to_string())?;
@@ -43,10 +43,13 @@ impl AacEncoder {
 
     /// Encodes interleaved stereo audio. `samples` must be a whole number of
     /// frames: pad the last call rather than ending mid-frame.
+    ///
+    /// The mixer works in f32, but the encoder takes interleaved 16-bit PCM,
+    /// which is also what every MP4 player expects to decode.
     pub fn encode(&mut self, samples: &[f32]) -> Result<Vec<EncodedFrame>, String> {
-        let mut bytes = Vec::with_capacity(samples.len() * 4);
+        let mut bytes = Vec::with_capacity(samples.len() * 2);
         for sample in samples {
-            bytes.extend_from_slice(&sample.clamp(-1.0, 1.0).to_le_bytes());
+            bytes.extend_from_slice(&f32_to_s16_bytes(*sample));
         }
         let count = (samples.len() / usize::from(CHANNELS)) as u32;
 
@@ -122,19 +125,30 @@ impl Mixer {
     }
 }
 
+/// Below `KNEE` the signal is untouched; above it the curve bends toward a
+/// ceiling just under the rail, so loud mixes distort gently instead of
+/// clipping into a square wave.
 fn soft_clip(value: f32) -> f32 {
-    const LIMIT: f32 = 0.98;
-    if value > LIMIT {
-        LIMIT + (value - LIMIT) / (1.0 + (value - LIMIT) * 8.0)
-    } else if value < -LIMIT {
-        -LIMIT + (value + LIMIT) / (1.0 + (-value - LIMIT) * 8.0)
-    } else {
-        value
+    const KNEE: f32 = 0.9;
+    const CEILING: f32 = 0.99;
+
+    let magnitude = value.abs();
+    if magnitude <= KNEE {
+        return value;
     }
+    let over = (magnitude - KNEE) / (1.0 - KNEE);
+    let shaped = KNEE + (CEILING - KNEE) * (over / (1.0 + over));
+    shaped.copysign(value)
+}
+
+/// −1.0 … 1.0 → one little-endian 16-bit sample.
+fn f32_to_s16_bytes(sample: f32) -> [u8; 2] {
+    let scaled = (sample.clamp(-1.0, 1.0) * 32_767.0).round() as i16;
+    scaled.to_le_bytes()
 }
 
 /// Turns an arbitrary byte count of 16-bit PCM into interleaved f32 samples.
-#[cfg_attr(not(test), allow(dead_code))]
+#[cfg(test)]
 pub fn pcm16_to_f32(bytes: &[u8]) -> Vec<f32> {
     bytes
         .as_chunks::<2>()

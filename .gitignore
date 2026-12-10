@@ -13,3 +13,4 @@ npm-debug.log*
 
 # WebView build outputs and generated Tauri schemas
 /gen/schemas/
+node_modules
