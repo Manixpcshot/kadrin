@@ -629,9 +629,7 @@ mod tests {
         assert_eq!((second_count, second_delta), (1, 21_000));
 
         // And the movie length follows the real sum, not 3 frames at 1/30.
-        let mvhd = bytes.windows(4).position(|w| w == b"mvhd").unwrap();
-        let duration = u32::from_be_bytes(bytes[mvhd + 4 + 12..mvhd + 4 + 16].try_into().unwrap());
-        assert_eq!(duration, 27_000, "3000 + 3000 + 21000");
+        assert_eq!(movie_duration(&bytes), 27_000, "3000 + 3000 + 21000");
     }
 
     #[test]
