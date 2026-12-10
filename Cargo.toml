@@ -1,6 +1,6 @@
 [package]
 name = "kadrin"
-version = "0.5.2"
+version = "0.5.3"
 edition = "2021"
 description = "A simple Windows screen recorder with a cursor halo"
 license = "MIT"
