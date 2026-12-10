@@ -29,6 +29,11 @@
 
 ### Fixed
 
+- Releases no longer die on Windows over a console encoding error: the version
+  bump printed an em dash to a cp1252 console and raised UnicodeEncodeError
+  *after* writing Cargo.toml, so main kept a bump that never shipped.
+- A retry after a failed bump reuses the frozen changelog entry instead of
+  falling back to "Maintenance release" notes.
 - Release notes are no longer lost: the version bump only reads the section at
   the top of the changelog, so a stale `Unreleased` block left by a merge can
   never hijack an unrelated release with "Maintenance release" notes.
