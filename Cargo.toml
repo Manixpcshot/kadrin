@@ -16,17 +16,26 @@ tauri-build = { version = "2", features = [] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 dirs = "5.0"
 jpeg-encoder = { version = "0.7", features = ["simd"] }
+# AAC-LC for the recorded audio track: MP4 needs AAC, and `<video>` in the
+# WebView can only play that. Pure Rust, so nothing has to be installed.
+oxideav-aac = "0.1"
+oxideav-core = "0.1"
 rfd = "0.15"
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
 hex = "0.4"
-tauri = { version = "2", features = ["image-png"] }
+# protocol-asset is what lets the window player read a recording from disk.
+tauri = { version = "2", features = ["image-png", "protocol-asset"] }
 ureq = { version = "2", features = ["json"] }
 windows = { version = "0.58", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
+    "Win32_Devices_FunctionDiscovery",
+    "Win32_Media_Audio",
+    "Win32_System_Com",
+    "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_WindowsAndMessaging",
 ] }
 

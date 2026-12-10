@@ -99,7 +99,7 @@
   align-items: center;
   gap: 18px;
   height: var(--titlebar-h);
-  padding: 0;
+  padding: 0 0 0 0;
   border-block-end: 1px solid rgba(178, 190, 255, 0.075);
   background: rgba(10, 13, 30, 0.5);
   backdrop-filter: blur(18px) saturate(1.2);
@@ -111,7 +111,7 @@
   align-items: center;
   gap: 10px;
   flex: none;
-  margin-inline-start: 4px;
+  padding-inline-start: 10px;
 }
 
 .brand-mark {
@@ -205,14 +205,61 @@
 
 /* Window buttons stay on the physical right, as Windows users expect, even
    though the rest of the interface is right-to-left. */
+/* The caption buttons own the top-right corner, exactly as Windows does:
+   first in the flex row, hard against the edge, with no text around them. */
 .window-controls {
   display: flex;
   flex-direction: row;
   align-items: stretch;
-  order: 10;
+  order: -1;
+  flex: none;
   height: 100%;
   direction: ltr;
-  margin-inline-end: 0;
+}
+
+.titlebar-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-inline-start: auto;
+  padding-inline-end: 6px;
+}
+
+.title-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  color: var(--muted);
+  transition: color var(--fast) var(--ease), background var(--fast) var(--ease);
+}
+
+.title-icon svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.title-icon:hover {
+  color: var(--ink);
+  background: var(--glass-hi);
+}
+
+.title-icon .icon-sun {
+  display: none;
+}
+
+[data-theme="dawn"] .title-icon .icon-sun {
+  display: block;
+}
+
+[data-theme="dawn"] .title-icon .icon-moon {
+  display: none;
 }
 
 .win-btn {
@@ -735,4 +782,124 @@
 .update-skip:hover {
   color: var(--ink-soft);
   background: rgba(255, 255, 255, 0.06);
+}
+
+
+/* ── dawn atmosphere ──────────────────────────────────────────────────────── */
+
+[data-theme="dawn"] body {
+  --wash-a: rgba(150, 128, 255, 0.22);
+  --wash-b: rgba(120, 176, 255, 0.26);
+}
+
+[data-theme="dawn"] .bg .blob {
+  opacity: 0.42;
+  filter: blur(100px);
+  mix-blend-mode: multiply;
+}
+
+[data-theme="dawn"] #stars {
+  opacity: 0.22;
+}
+
+[data-theme="dawn"] .grid-overlay {
+  background-image:
+    linear-gradient(rgba(84, 96, 160, 0.09) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(84, 96, 160, 0.09) 1px, transparent 1px);
+}
+
+[data-theme="dawn"] .vignette {
+  background:
+    radial-gradient(120% 100% at 50% 0%, transparent 45%, rgba(200, 208, 235, 0.4) 100%),
+    linear-gradient(180deg, transparent 65%, rgba(205, 214, 240, 0.35) 100%);
+}
+
+[data-theme="dawn"] .noise {
+  opacity: 0.02;
+}
+
+[data-theme="dawn"] .titlebar {
+  background: rgba(255, 255, 255, 0.62);
+  border-block-end-color: rgba(84, 96, 160, 0.14);
+}
+
+[data-theme="dawn"] .sidebar {
+  background: rgba(255, 255, 255, 0.5);
+  border-inline-end-color: rgba(84, 96, 160, 0.13);
+}
+
+[data-theme="dawn"] .win-btn:hover {
+  background: rgba(84, 96, 160, 0.1);
+}
+
+[data-theme="dawn"] .win-close:hover {
+  background: #e0405f;
+  color: #fff;
+}
+
+[data-theme="dawn"] .preview {
+  background:
+    radial-gradient(80% 60% at 50% 0%, rgba(123, 91, 240, 0.1), transparent 70%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(240, 244, 255, 0.96));
+}
+
+[data-theme="dawn"] .preview::before {
+  background-image:
+    linear-gradient(rgba(84, 96, 160, 0.07) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(84, 96, 160, 0.07) 1px, transparent 1px);
+}
+
+[data-theme="dawn"] .segmented {
+  background: rgba(232, 236, 250, 0.9);
+}
+
+[data-theme="dawn"] .seg.is-active {
+  color: #fff;
+}
+
+[data-theme="dawn"] .switch .track {
+  background: rgba(214, 220, 240, 0.95);
+}
+
+[data-theme="dawn"] .storage-card,
+[data-theme="dawn"] .update-card {
+  background: rgba(255, 255, 255, 0.6);
+}
+
+[data-theme="dawn"] .toast {
+  background: rgba(255, 255, 255, 0.96);
+  color: var(--ink-soft);
+}
+
+[data-theme="dawn"] .hint,
+[data-theme="dawn"] .clip {
+  background: rgba(255, 255, 255, 0.56);
+}
+
+[data-theme="dawn"] .record-btn {
+  color: #fff;
+}
+
+[data-theme="dawn"] .record-btn.is-recording {
+  color: #fff;
+}
+
+[data-theme="dawn"] .side-item.is-active {
+  background: linear-gradient(135deg, rgba(123, 91, 240, 0.2), rgba(63, 138, 230, 0.14));
+}
+
+[data-theme="dawn"] .side-item.is-active .side-icon {
+  background: rgba(255, 255, 255, 0.75);
+  border-color: rgba(84, 96, 160, 0.18);
+  color: var(--indigo);
+}
+
+[data-theme="dawn"] .chip {
+  background: rgba(255, 255, 255, 0.7);
+}
+
+[data-theme="dawn"] .brand-text strong {
+  background: var(--grad-text);
+  -webkit-background-clip: text;
+  background-clip: text;
 }

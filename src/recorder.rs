@@ -11,17 +11,19 @@ use std::time::{Duration, Instant};
 
 use jpeg_encoder::{ColorType, Encoder};
 
+use crate::aac::{self, AacEncoder, Mixer};
+use crate::audio::{self, AudioSource};
 use crate::capture::{draw_cursor_overlay, ScreenCapture};
 use crate::model::{DiskFormat, DiskRecordingSettings};
 use crate::session::{output_path, partial_path};
-use crate::sink::{open_sink, VideoSink};
+use crate::sink::{open_sink, NullSink, VideoSink};
 
 pub const FPS: u32 = 30;
-const JPEG_QUALITY: u8 = 82;
-/// A light preview frame every N frames keeps the popup lively without
-/// competing with the encoder.
-const PREVIEW_EVERY: usize = 10;
-const PREVIEW_MAX_WIDTH: u32 = 480;
+/// A light preview frame every N frames. It is encoded on this thread, so the
+/// cost has to stay small: 200ms gives the popup a live picture without ever
+/// dominating a frame budget.
+const PREVIEW_RESOLUTION: Duration = Duration::from_millis(200);
+const PREVIEW_MAX_WIDTH: u32 = 640;
 
 #[derive(Debug)]
 pub enum RecorderEvent {
@@ -29,6 +31,10 @@ pub enum RecorderEvent {
     Progress(usize),
     /// A downscaled JPEG of the live display.
     Preview(Vec<u8>),
+    /// Peak levels (system, microphone) for the UI meters, 0.0–1.0.
+    Levels(f32, f32),
+    /// Something the take continues without, e.g. an unavailable microphone.
+    Warning(String),
     Finished(PathBuf),
     Failed(String),
 }
@@ -94,21 +100,39 @@ pub fn record_to_path(
     let source = GdiFrames {
         inner: &mut capture,
     };
+
+    // Open the audio devices before the container: MP4 needs the encoder
+    // config at the head of the file, and a missing device must not corrupt it.
+    let (audio_sources, warnings) = open_audio(&settings.audio);
+    let mut encoder = if audio_sources.is_empty() {
+        None
+    } else {
+        Some(AacEncoder::new(settings.audio_bitrate)?)
+    };
+    let audio_config = encoder.as_mut().map(|encoder| encoder.config());
+    for warning in &warnings {
+        let _ = events.send(RecorderEvent::Warning(warning.clone()));
+    }
+
     let mut sink = open_sink(
         File::create(temp_path).map_err(|error| error.to_string())?,
         settings.monitor.width.max(0) as u32,
         settings.monitor.height.max(0) as u32,
+        settings.fps,
         settings.format,
+        audio_config,
     )?;
-    run_pipeline(
-        source,
-        &mut sink,
-        settings.monitor.width as usize,
-        settings.monitor.height as usize,
-        settings.halo_enabled,
-        stop,
-        &events,
-    )
+    let config = PipelineConfig {
+        width: settings.monitor.width as usize,
+        height: settings.monitor.height as usize,
+        halo_enabled: settings.halo_enabled,
+        fps: settings.fps,
+        quality: settings.quality,
+        audio_bitrate: settings.audio_bitrate,
+        system_gain: settings.system_gain,
+        mic_gain: settings.mic_gain,
+    };
+    run_pipeline(source, &mut sink, &config, audio_sources, stop, &events)
 }
 
 struct GdiFrames<'a> {
@@ -135,20 +159,58 @@ impl FrameSource for GdiFrames<'_> {
     }
 }
 
+/// Everything the pipeline needs that is not a frame.
+pub struct PipelineConfig {
+    pub width: usize,
+    pub height: usize,
+    pub halo_enabled: bool,
+    pub fps: u32,
+    pub quality: u8,
+    pub audio_bitrate: u32,
+    /// System and microphone gains, already clamped by the UI.
+    pub system_gain: f32,
+    pub mic_gain: f32,
+}
+
+impl Default for PipelineConfig {
+    fn default() -> Self {
+        Self {
+            width: 0,
+            height: 0,
+            halo_enabled: true,
+            fps: FPS,
+            quality: 82,
+            audio_bitrate: 128_000,
+            system_gain: 1.0,
+            mic_gain: 1.0,
+        }
+    }
+}
+
 /// The portable heart of the recorder. Runs until `stop` is set (one frame is
 /// always captured so a very short take still produces a valid file).
 pub fn run_pipeline(
     mut source: impl FrameSource,
     sink: &mut Box<dyn VideoSink>,
-    width: usize,
-    height: usize,
-    halo_enabled: bool,
+    config: &PipelineConfig,
+    mut audio_sources: Vec<Box<dyn AudioSource>>,
     stop: Arc<AtomicBool>,
     events: &Sender<RecorderEvent>,
 ) -> Result<(), String> {
-    let interval = Duration::from_secs_f64(1.0 / f64::from(FPS));
+    let interval = Duration::from_secs_f64(1.0 / f64::from(config.fps.max(1)));
     let mut next_frame = Instant::now();
     let mut frames = 0usize;
+    let mut next_preview = Instant::now();
+    let mut mixer = Mixer::new(config.system_gain, config.mic_gain);
+    let mut encoder = if sink.has_audio() && !audio_sources.is_empty() {
+        Some(AacEncoder::new(config.audio_bitrate)?)
+    } else {
+        None
+    };
+    // The AAC encoder is fed in whole 1024-sample frames; leftovers wait here.
+    let mut pending_audio: Vec<f32> = Vec::new();
+    let mut system_buffer: Vec<f32> = Vec::new();
+    let mut mixed: Vec<f32> = Vec::new();
 
     loop {
         if frames > 0 && stop.load(Ordering::Relaxed) {
@@ -157,16 +219,57 @@ pub fn run_pipeline(
 
         source.grab()?;
         let cursor = source.cursor();
-        draw_cursor_overlay(source.pixels_mut(), width, height, cursor, halo_enabled);
-        let jpeg = encode_jpeg(source.pixels(), width, height)?;
+        draw_cursor_overlay(
+            source.pixels_mut(),
+            config.width,
+            config.height,
+            cursor,
+            config.halo_enabled,
+        );
+        let jpeg = encode_jpeg(source.pixels(), config.width, config.height, config.quality)?;
         sink.push_frame(&jpeg)?;
+
+        // ── audio, in the same rhythm as the frames ──
+        if let Some(encoder) = encoder.as_mut() {
+            let mut mic_buffer: Vec<f32> = Vec::new();
+            for (index, audio_source) in audio_sources.iter_mut().enumerate() {
+                let target = if index == 0 {
+                    &mut system_buffer
+                } else {
+                    &mut mic_buffer
+                };
+                target.clear();
+                audio_source.read(target);
+            }
+            if !system_buffer.is_empty() || !mic_buffer.is_empty() {
+                mixer.mix_into(&system_buffer, &mic_buffer, &mut mixed);
+                pending_audio.extend_from_slice(&mixed);
+            }
+            let stride = aac::FRAME_SAMPLES * usize::from(aac::CHANNELS);
+            while pending_audio.len() >= stride {
+                let block: Vec<f32> = pending_audio.drain(..stride).collect();
+                for frame in encoder.encode(&block)? {
+                    sink.push_audio(&frame.data)?;
+                }
+            }
+            let (system_peak, mic_peak) = mixer.take_peaks();
+            if system_peak > 0.001 || mic_peak > 0.001 {
+                let _ = events.send(RecorderEvent::Levels(system_peak, mic_peak));
+            }
+        }
 
         frames += 1;
         if frames.is_multiple_of(15) {
             let _ = events.send(RecorderEvent::Progress(frames));
         }
-        if frames.is_multiple_of(PREVIEW_EVERY) {
-            if let Some(preview) = preview_jpeg(source.pixels(), width, height) {
+        // A preview on a timer, not on a frame count: heavy screens no longer
+        // pay for it on every tenth frame.
+        let now = Instant::now();
+        if now >= next_preview {
+            next_preview = now + PREVIEW_RESOLUTION;
+            if let Some(preview) =
+                preview_jpeg(source.pixels(), config.width, config.height, config.quality)
+            {
                 let _ = events.send(RecorderEvent::Preview(preview));
             }
         }
@@ -181,6 +284,20 @@ pub fn run_pipeline(
         }
     }
 
+    // Flush the last partial audio block, padded with silence so the final
+    // frame is whole and every player decodes it.
+    if let Some(mut encoder) = encoder {
+        aac::pad_to_frame(&mut pending_audio);
+        if !pending_audio.is_empty() {
+            for frame in encoder.encode(&pending_audio)? {
+                sink.push_audio(&frame.data)?;
+            }
+        }
+        for frame in encoder.flush()? {
+            sink.push_audio(&frame.data)?;
+        }
+    }
+
     let taken = std::mem::replace(sink, Box::new(NullSink));
     taken.finish()?;
     if frames == 0 {
@@ -189,19 +306,19 @@ pub fn run_pipeline(
     Ok(())
 }
 
-struct NullSink;
-
-impl VideoSink for NullSink {
-    fn push_frame(&mut self, _jpeg: &[u8]) -> Result<(), String> {
-        Ok(())
-    }
-    fn finish(self: Box<Self>) -> Result<(), String> {
-        Ok(())
-    }
+/// Opens the audio devices for a take, reporting anything that went wrong so
+/// the UI can say "microphone unavailable" instead of recording silence.
+pub fn open_audio(plan: &audio::AudioPlan) -> (Vec<Box<dyn AudioSource>>, Vec<String>) {
+    audio::open(plan)
 }
 
 /// BGRA → RGB JPEG at the native resolution.
-pub fn encode_jpeg(bgra: &[u8], width: usize, height: usize) -> Result<Vec<u8>, String> {
+pub fn encode_jpeg(
+    bgra: &[u8],
+    width: usize,
+    height: usize,
+    quality: u8,
+) -> Result<Vec<u8>, String> {
     if width == 0 || height == 0 {
         return Err("The display reported a zero-sized frame".to_string());
     }
@@ -216,7 +333,7 @@ pub fn encode_jpeg(bgra: &[u8], width: usize, height: usize) -> Result<Vec<u8>, 
         rgb[target + 2] = pixel[0];
     }
     let mut jpeg = Vec::with_capacity(width * height / 2);
-    Encoder::new(&mut jpeg, JPEG_QUALITY)
+    Encoder::new(&mut jpeg, quality.clamp(40, 95))
         .encode(
             &rgb,
             width.min(u16::MAX as usize) as u16,
@@ -229,7 +346,7 @@ pub fn encode_jpeg(bgra: &[u8], width: usize, height: usize) -> Result<Vec<u8>, 
 
 /// Downscales with a cheap box filter, then encodes; used only for the popup's
 /// live preview so the real recording keeps full quality.
-fn preview_jpeg(bgra: &[u8], width: usize, height: usize) -> Option<Vec<u8>> {
+fn preview_jpeg(bgra: &[u8], width: usize, height: usize, quality: u8) -> Option<Vec<u8>> {
     let scale = if width as u32 > PREVIEW_MAX_WIDTH {
         PREVIEW_MAX_WIDTH as f64 / width as f64
     } else {
@@ -253,7 +370,7 @@ fn preview_jpeg(bgra: &[u8], width: usize, height: usize) -> Option<Vec<u8>> {
         }
     }
     let mut jpeg = Vec::new();
-    Encoder::new(&mut jpeg, 60)
+    Encoder::new(&mut jpeg, quality.clamp(40, 95).saturating_sub(22))
         .encode(&rgb, out_width as u16, out_height as u16, ColorType::Rgb)
         .ok()?;
     Some(jpeg)
@@ -273,6 +390,7 @@ pub fn smoke_test() -> Result<(), String> {
         capture.pixels(),
         monitor.width as usize,
         monitor.height as usize,
+        82,
     )?;
     if jpeg.len() < 512 {
         return Err("The captured frame was unexpectedly small.".to_string());
@@ -284,7 +402,9 @@ pub fn smoke_test() -> Result<(), String> {
             File::create(&path).map_err(|error| error.to_string())?,
             monitor.width as u32,
             monitor.height as u32,
+            30,
             format,
+            None,
         )?;
         sink.push_frame(&jpeg)?;
         sink.finish()?;
@@ -375,12 +495,17 @@ mod tests {
             stopper.store(true, Ordering::Relaxed);
         });
 
+        let config = PipelineConfig {
+            width: 96,
+            height: 64,
+            halo_enabled: true,
+            ..PipelineConfig::default()
+        };
         run_pipeline(
             StubFrames::new(96, 64),
             &mut sink,
-            96,
-            64,
-            true,
+            &config,
+            Vec::new(),
             stop,
             &sender,
         )
@@ -412,12 +537,17 @@ mod tests {
         }
         let mut sink: Box<dyn VideoSink> = Box::new(MemorySink { frames: Vec::new() });
         let (sender, _receiver) = std::sync::mpsc::channel();
+        let config = PipelineConfig {
+            width: 10,
+            height: 10,
+            halo_enabled: false,
+            ..PipelineConfig::default()
+        };
         let error = run_pipeline(
             Broken,
             &mut sink,
-            10,
-            10,
-            false,
+            &config,
+            Vec::new(),
             Arc::new(AtomicBool::new(false)),
             &sender,
         )
@@ -427,14 +557,14 @@ mod tests {
 
     #[test]
     fn jpeg_encoding_rejects_a_degenerate_frame() {
-        assert!(encode_jpeg(&[], 0, 0).is_err());
-        assert!(encode_jpeg(&[0u8; 64], 4, 4).is_ok());
+        assert!(encode_jpeg(&[], 0, 0, 82).is_err());
+        assert!(encode_jpeg(&[0u8; 64], 4, 4, 82).is_ok());
     }
 
     #[test]
     fn jpeg_encoding_ignores_trailing_bytes() {
         let mut frame = vec![0u8; 4 * 4 * 4 + 3];
         frame[0] = 255;
-        assert!(encode_jpeg(&frame, 4, 4).is_ok());
+        assert!(encode_jpeg(&frame, 4, 4, 82).is_ok());
     }
 }

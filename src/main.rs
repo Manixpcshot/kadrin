@@ -6,7 +6,9 @@
 //! interface is a single WebView page in `frontend/`, driven by the commands in
 //! `app.rs`.
 
+mod aac;
 mod app;
+mod audio;
 mod capture;
 mod halo;
 mod mkv;
@@ -71,6 +73,13 @@ fn main() {
             app::check_updates,
             app::install_update,
             app::ignore_update,
+            app::list_clips,
+            app::clip_info,
+            app::play_clip,
+            app::clip_size,
+            app::reveal_file,
+            app::delete_clip,
+            app::audio_devices,
             app::hide_window,
             app::open_main,
             app::estimate_size,

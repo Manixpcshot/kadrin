@@ -137,6 +137,49 @@
   --sidebar-w: 268px;
 }
 
+
+
+/* ───────────────────────────────────────────────────────────────────────────
+   Dawn — the light theme.
+   Same geometry and type as night; the surfaces lift to paper, the light
+   becomes a cool morning sky, and the accents darken so they keep contrast.
+   ─────────────────────────────────────────────────────────────────────────── */
+
+[data-theme="dawn"] {
+  --bg0: #eef1fb;
+  --bg1: #f7f9ff;
+  --bg2: #ffffff;
+  --panel: rgba(255, 255, 255, 0.66);
+  --panel-strong: rgba(255, 255, 255, 0.86);
+  --glass: rgba(255, 255, 255, 0.62);
+  --glass-hi: rgba(255, 255, 255, 0.9);
+  --brd: rgba(84, 96, 160, 0.16);
+  --brd-hi: rgba(84, 96, 160, 0.3);
+
+  --ink: #161b33;
+  --ink-soft: #2e3557;
+  --muted: #5c6685;
+  --faint: #818aa6;
+
+  --indigo: #6b4ce0;
+  --violet: #2f7fe0;
+  --rose: #d9579b;
+  --amber: #c28218;
+  --good: #16896a;
+  --bad: #d13a5c;
+  --rec: #e0405f;
+
+  --grad: linear-gradient(135deg, #7b5bf0 0%, #3f8ae6 52%, #e874b6 100%);
+  --grad-soft: linear-gradient(135deg, rgba(123, 91, 240, 0.16), rgba(63, 138, 230, 0.12) 55%, rgba(232, 116, 182, 0.14));
+  --grad-text: linear-gradient(100deg, #4b2fae 0%, #1f5fb3 45%, #b83f7f 100%);
+
+  --shadow-sm: 0 1px 3px rgba(38, 47, 92, 0.08);
+  --shadow: 0 16px 34px -20px rgba(38, 47, 92, 0.35), 0 2px 6px rgba(38, 47, 92, 0.07);
+  --shadow-lg: 0 34px 70px -34px rgba(38, 47, 92, 0.42), 0 4px 14px rgba(38, 47, 92, 0.09);
+  --glow-indigo: 0 0 0 1px rgba(107, 76, 224, 0.25), 0 10px 30px -12px rgba(107, 76, 224, 0.42);
+  --glow-rec: 0 0 0 1px rgba(224, 64, 95, 0.3), 0 12px 36px -14px rgba(224, 64, 95, 0.45);
+}
+
 /* Windows high-contrast and reduced-motion users get a calmer frame. */
 @media (prefers-reduced-motion: reduce) {
   :root {

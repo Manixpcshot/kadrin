@@ -24,7 +24,21 @@ const PREVIEW_STATE = {
   monitorIndex: 0,
   lastOutput: null,
   recordingDirExists: true,
+  theme: "night",
+  simpleMode: true,
+  quality: 82,
+  audioSystem: false,
+  audioMicrophone: false,
+  audioBitrate: 128000,
+  systemGain: 1,
+  micGain: 1,
 };
+
+const previewClips = [
+  { path: "C:\\Videos\\Kadrin\\Kadrin-2026-12-10_14-03-22.mp4", name: "Kadrin-2026-12-10_14-03-22.mp4", bytes: 184_000_000, modified: 1765371200, format: "mp4", hasAudio: true },
+  { path: "C:\\Videos\\Kadrin\\Kadrin-2026-12-09_20-11-07.mp4", name: "Kadrin-2026-12-09_20-11-07.mp4", bytes: 96_400_000, modified: 1765310000, format: "mp4", hasAudio: true },
+  { path: "C:\\Videos\\Kadrin\\Kadrin-2026-12-08_09-42-55.mp4", name: "Kadrin-2026-12-08_09-42-55.mp4", bytes: 44_200_000, modified: 1765180000, format: "mp4", hasAudio: false },
+];
 
 const previewDisplays = [
   { index: 0, label: "نمایشگر ۱ — ۱۹۲۰×۱۰۸۰ · اصلی", width: 1920, height: 1080, left: 0, top: 0, primary: true },
@@ -40,10 +54,18 @@ function previewFallback(command) {
   switch (command) {
     case "list_monitors":
       return previewDisplays;
+    case "list_clips":
+      return previewClips;
+    case "audio_devices":
+      return { system: ["Speakers"], microphones: ["Microphone"] };
     case "snapshot":
     case "load_settings":
     case "save_settings":
       return PREVIEW_STATE;
+    case "clip_size":
+      return 184_000_000;
+    case "play_clip":
+      return "ok";
     case "check_updates":
     case "pick_folder":
       return null;
@@ -86,6 +108,13 @@ export const bridge = {
   ignoreUpdate: (tag) => invoke("ignore_update", { tag }),
   estimateSize: (width, height, seconds, fps) => invoke("estimate_size", { width, height, seconds, fps }),
   hideWindow: () => invoke("hide_window"),
+  listClips: () => invoke("list_clips"),
+  clipInfo: (path) => invoke("clip_info", { path }),
+  playClip: (path) => invoke("play_clip", { path }),
+  clipSize: (path) => invoke("clip_size", { path }),
+  revealFile: (path) => invoke("reveal_file", { path }),
+  deleteClip: (path) => invoke("delete_clip", { path }),
+  audioDevices: () => invoke("audio_devices"),
   event: listen,
   window: windowApi,
 };
