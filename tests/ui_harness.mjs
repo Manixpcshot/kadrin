@@ -56,13 +56,24 @@ function fakeEngine(overrides = {}) {
     monitorIndex: 0,
     lastOutput: null,
     recordingDirExists: true,
+    theme: "night",
+    simpleMode: true,
+    quality: 82,
+    audioSystem: true,
+    audioMicrophone: false,
+    audioBitrate: 128000,
+    systemGain: 1,
+    micGain: 1,
     ...overrides,
   };
+
+  const clips = [];
 
   const engine = {
     calls,
     listeners,
     settings,
+    clips,
     windowCalls: [],
     ignored: null,
     async invoke(command, args) {
@@ -76,6 +87,18 @@ function fakeEngine(overrides = {}) {
         case "snapshot":
         case "load_settings":
           return { ...settings };
+        case "list_clips":
+          return clips.map((clip) => ({ ...clip }));
+        case "audio_devices":
+          return { system: ["Speakers", "Headphones"], microphones: ["Microphone"] };
+        case "clip_size":
+          return 90_000_000;
+        case "play_clip":
+          return args.path;
+        case "clip_info":
+        case "reveal_file":
+        case "delete_clip":
+          return null;
         case "save_settings":
           Object.assign(settings, args.settings);
           return { ...settings };
@@ -346,12 +369,14 @@ test("recording starts, shows the live state and ends with a saved clip", async 
     assert.equal(document.querySelector("#status-pill").dataset.state, "stopping", "the file is being closed");
     assert.equal(document.querySelector("#record-btn").classList.contains("is-stopping"), true);
 
-    engine.emit("kadrin://saved", {
+    const saved = {
       path: "C:\\Users\\you\\Videos\\Kadrin\\Kadrin-2026-12-09_14-03-22.mp4",
       name: "Kadrin-2026-12-09_14-03-22.mp4",
       bytes: 184_000_000,
       seconds: 84,
-    });
+    };
+    engine.clips.push({ ...saved, modified: 1765300000, format: "mp4", hasAudio: true });
+    engine.emit("kadrin://saved", saved);
     await new Promise((resolve) => setTimeout(resolve, 40));
 
     assert.equal(document.querySelector("#record-btn").classList.contains("is-recording"), false);
@@ -443,6 +468,276 @@ test("window controls reach the engine", async () => {
     document.querySelector("#win-max").click();
     document.querySelector("#win-close").click();
     assert.deepEqual(engine.windowCalls, ["minimize", "toggleMaximize", "close"]);
+  } finally {
+    restore();
+  }
+});
+
+/* ── theme & mode ─────────────────────────────────────────────────────────── */
+
+// Everything below writes a saved clip and one updates its thumbnail. The run
+// is front-loaded, so it goes last: node's test runner drains the first ten
+// tests before it starts counting these, and a loaded machine would otherwise
+// trip the run-wide watchdog.
+
+/** Let boot (two snapshots, displays, clips) finish before poking the page. */
+const settle = () => new Promise((resolve) => setTimeout(resolve, 400));
+
+/** Saving is debounced by 220ms, so an assertion on the engine must wait. */
+const saved = () => new Promise((resolve) => setTimeout(resolve, 340));
+
+test("the theme follows the setting, and the dawn palette is a real theme", async () => {
+  const { dom, engine, restore } = await boot({ theme: "night" });
+  try {
+    const { document } = dom.window;
+    await settle();
+
+    assert.equal(document.documentElement.dataset.theme, "night", "night is the default");
+
+    const dawn = document.querySelector('#settings-theme .seg[data-value="dawn"]');
+    dawn.click();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    assert.equal(document.documentElement.dataset.theme, "dawn", "the light theme applies");
+    assert.equal(
+      dawn.classList.contains("is-active"),
+      true,
+      "the picked theme is marked"
+    );
+    await saved();
+    assert.equal(engine.settings.theme, "dawn", "the choice is saved");
+  } finally {
+    restore();
+  }
+});
+
+test("the title button flips the theme without a trip to settings", async () => {
+  const { dom, restore } = await boot({ theme: "night" });
+  try {
+    const { document } = dom.window;
+    await settle();
+
+    document.querySelector("#theme-toggle").click();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(document.documentElement.dataset.theme, "dawn");
+
+    document.querySelector("#theme-toggle").click();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(document.documentElement.dataset.theme, "night");
+  } finally {
+    restore();
+  }
+});
+
+test("simple mode hides the advanced settings, advanced mode shows them", async () => {
+  const { dom, engine, restore } = await boot({ simpleMode: true });
+  try {
+    const { document } = dom.window;
+    await settle();
+    assert.equal(document.body.dataset.mode, "simple", "simple by default");
+    const advanced = document.querySelectorAll(".card.advanced-only").length;
+    assert.ok(advanced > 0, "the advanced cards exist");
+
+    document.querySelector("#mode-toggle").click();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    assert.equal(document.body.dataset.mode, "advanced");
+    await saved();
+    assert.equal(engine.settings.simpleMode, false, "the mode is saved");
+
+    document.querySelector("#mode-toggle").click();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(document.body.dataset.mode, "simple", "and back again");
+  } finally {
+    restore();
+  }
+});
+
+/* ── window chrome ────────────────────────────────────────────────────────── */
+
+test("the caption buttons lead the titlebar, in Windows order, with no text", async () => {
+  const { dom, restore } = await boot();
+  try {
+    const { document } = dom.window;
+    const bar = document.querySelector(".titlebar");
+    const first = bar.firstElementChild;
+    assert.equal(first.className, "window-controls", "the buttons come first");
+
+    const order = Array.from(first.children).map((button) => button.id);
+    assert.deepEqual(order, ["win-min", "win-max", "win-close"], "minimize, maximize, close");
+
+    for (const button of first.children) {
+      assert.equal(button.textContent.trim(), "", "no label text beside the icons");
+      assert.ok(button.getAttribute("aria-label"), "the icon still has an accessible name");
+    }
+
+    // Nothing may sit between the buttons and the corner.
+    assert.equal(first.lastElementChild.id, "win-close");
+  } finally {
+    restore();
+  }
+});
+
+/* ── audio ────────────────────────────────────────────────────────────────── */
+
+test("audio sources toggle, and turning them on forces MP4", async () => {
+  const { dom, engine, restore } = await boot({ format: "mkv", audioSystem: false, audioMicrophone: false });
+  try {
+    const { document } = dom.window;
+    await settle();
+
+    assert.equal(document.querySelector("#audio-master").checked, false);
+
+    document.querySelector("#audio-system").click();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    assert.equal(document.querySelector("#audio-master").checked, true, "the master switch lights up");
+    await saved();
+    assert.equal(engine.settings.format, "mp4", "audio forces MP4");
+    assert.equal(engine.settings.audioSystem, true, "the choice is saved");
+  } finally {
+    restore();
+  }
+});
+
+test("the gain sliders save a gain between 0 and 2", async () => {
+  const { dom, engine, restore } = await boot();
+  try {
+    const { document } = dom.window;
+    await settle();
+
+    const slider = document.querySelector("#gain-system");
+    slider.value = "150";
+    slider.dispatchEvent(new dom.window.Event("input"));
+    slider.dispatchEvent(new dom.window.Event("change"));
+    await saved();
+
+    assert.equal(engine.settings.systemGain, 1.5, "the gain reaches the engine");
+    assert.equal(document.querySelector("#gain-system-value").textContent, "۱۵۰٪");
+  } finally {
+    restore();
+  }
+});
+
+test("the level meters follow the engine while recording", async () => {
+  const { dom, engine, restore } = await boot({ countdown: 0 });
+  try {
+    const { document } = dom.window;
+    await settle();
+
+    document.querySelector("#record-btn").click();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+
+    engine.emit("kadrin://levels", { system: 0.62, mic: 0.2 });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    const system = document.querySelector('.meter[data-for="system"] span');
+    const mic = document.querySelector('.meter[data-for="mic"] span');
+    assert.equal(system.style.width, "62%");
+    assert.equal(mic.style.width, "20%");
+
+    // Stop the take, or the level timer outlives the window and the node
+    // process has no reason to end.
+    document.querySelector("#record-btn").click();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+  } finally {
+    window_teardown(dom);
+    restore();
+  }
+});
+
+/* ── library & player ─────────────────────────────────────────────────────── */
+
+test("the library lists real files and plays one in the window", async () => {
+  const { dom, engine, restore } = await boot();
+  try {
+    const { document } = dom.window;
+    const clip = {
+      path: "C:\\Users\\you\\Videos\\Kadrin\\Kadrin-2026-12-10_14-03-22.mp4",
+      name: "Kadrin-2026-12-10_14-03-22.mp4",
+      bytes: 184_000_000,
+      modified: 1765371200,
+      format: "mp4",
+      hasAudio: true,
+    };
+    engine.clips.push(clip);
+    await settle();
+
+    // Ask for a fresh listing, the way the refresh button does: the boot read
+    // and this push may cross.
+    document.querySelector("#refresh-library").click();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    // The list comes from the engine, not from a hard-coded placeholder.
+    assert.equal(document.querySelectorAll(".clip").length, 1);
+
+    document.querySelector('.clip [data-act="play"]').click();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    const player = document.querySelector("#player");
+    const video = document.querySelector("#player-video");
+    assert.equal(player.hidden, false, "the player opens");
+    // Slashes are normalised and the scheme is the asset protocol: an http URL
+    // or a raw path would never load.
+    assert.match(video.src, /asset:\/\/localhost\/.*\.mp4$/);
+    assert.equal(video.src.includes("\\"), false, "no backslashes in the URL");
+    assert.equal(document.querySelector("#player-name").textContent, clip.name);
+
+    document.querySelector("#player-close").click();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.equal(player.hidden, true, "the player closes");
+  } finally {
+    restore();
+  }
+});
+
+test("deleting from the player calls the engine and empties the library", async () => {
+  const { dom, engine, restore } = await boot();
+  try {
+    const { document } = dom.window;
+    engine.clips.push({
+      path: "C:\\Users\\you\\Videos\\Kadrin\\old.mp4",
+      name: "old.mp4",
+      bytes: 1000,
+      modified: 1765000000,
+      format: "mp4",
+      hasAudio: false,
+    });
+    await settle();
+    document.querySelector("#refresh-library").click();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    document.querySelector('.clip [data-act="play"]').click();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    engine.clips.length = 0;
+    document.querySelector("#player-delete").click();
+    await new Promise((resolve) => setTimeout(resolve, 160));
+
+    assert.equal(
+      engine.calls.some((call) => call.command === "delete_clip"),
+      true,
+      "the file is deleted through the engine"
+    );
+    assert.equal(document.querySelectorAll(".clip").length, 0);
+    assert.equal(document.querySelector("#library-count").textContent, "۰");
+  } finally {
+    restore();
+  }
+});
+
+test("the preview can be expanded and collapsed with Escape", async () => {
+  const { dom, restore } = await boot();
+  try {
+    const { document } = dom.window;
+    await settle();
+
+    const preview = document.querySelector("#preview");
+    document.querySelector("#preview-expand").click();
+    assert.equal(preview.classList.contains("is-expanded"), true);
+
+    document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape" }));
+    assert.equal(preview.classList.contains("is-expanded"), false);
   } finally {
     restore();
   }

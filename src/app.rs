@@ -503,8 +503,11 @@ fn clip_from(path: &std::path::Path) -> Option<ClipInfo> {
 }
 
 /// Every take in the output folder, newest first.
+///
+/// Listing also grants the player read access: the asset protocol scope is the
+/// only way a WebView can load a file from disk, and the scope starts empty.
 #[tauri::command]
-pub fn list_clips(state: State<'_, AppState>) -> Vec<ClipInfo> {
+pub fn list_clips(app: tauri::AppHandle, state: State<'_, AppState>) -> Vec<ClipInfo> {
     let directory = state
         .inner
         .lock()
@@ -520,13 +523,36 @@ pub fn list_clips(state: State<'_, AppState>) -> Vec<ClipInfo> {
         .collect();
     clips.sort_by(|left, right| right.modified.cmp(&left.modified));
     clips.truncate(200);
+    allow_in_player(&app, &clips);
     clips
+}
+
+/// Lets the in-app player read these files. Best effort: a failure only means
+/// the player falls back to a warning, never a crash.
+fn allow_in_player(app: &tauri::AppHandle, clips: &[ClipInfo]) {
+    let scope = app.asset_protocol_scope();
+    for clip in clips {
+        let _ = scope.allow_file(&clip.path);
+    }
 }
 
 /// One take, by path, for the player.
 #[tauri::command]
 pub fn clip_info(path: String) -> Option<ClipInfo> {
     clip_from(&PathBuf::from(path))
+}
+
+/// Plays a take through the asset protocol, one file at a time.
+#[tauri::command]
+pub fn play_clip(app: tauri::AppHandle, path: String) -> Result<String, String> {
+    let target = PathBuf::from(&path);
+    if !target.is_file() {
+        return Err("That take is gone.".to_string());
+    }
+    app.asset_protocol_scope()
+        .allow_file(&target)
+        .map_err(|error| error.to_string())?;
+    Ok(path)
 }
 
 #[tauri::command]

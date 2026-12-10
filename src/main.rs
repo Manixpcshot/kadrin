@@ -75,6 +75,7 @@ fn main() {
             app::ignore_update,
             app::list_clips,
             app::clip_info,
+            app::play_clip,
             app::clip_size,
             app::reveal_file,
             app::delete_clip,

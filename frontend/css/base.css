@@ -13,6 +13,9 @@ body {
 }
 
 body {
+  /* Themed washes, so one rule serves both palettes. */
+  --wash-a: rgba(58, 40, 122, 0.55);
+  --wash-b: rgba(24, 46, 104, 0.5);
   font-family: var(--font);
   font-size: 14px;
   line-height: 1.75;
@@ -119,8 +122,8 @@ img {
   height: 100vh;
   isolation: isolate;
   background:
-    radial-gradient(120% 90% at 88% -12%, rgba(58, 40, 122, 0.55), transparent 62%),
-    radial-gradient(90% 70% at 4% 108%, rgba(24, 46, 104, 0.5), transparent 60%),
+    radial-gradient(120% 90% at 88% -12%, var(--wash-a), transparent 62%),
+    radial-gradient(90% 70% at 4% 108%, var(--wash-b), transparent 60%),
     linear-gradient(180deg, var(--bg1) 0%, var(--bg0) 100%);
 }
 

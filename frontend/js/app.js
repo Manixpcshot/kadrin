@@ -26,7 +26,16 @@ const state = {
     monitorIndex: 0,
     rememberLastDisplay: true,
     language: "fa",
+    theme: "night",
+    simpleMode: true,
+    quality: 82,
+    audioSystem: true,
+    audioMicrophone: false,
+    audioBitrate: 128000,
+    systemGain: 1,
+    micGain: 1,
   },
+  playing: null,
   version: "0.5.3",
   platform: "windows",
   elapsed: 0,
@@ -39,6 +48,7 @@ const state = {
 let countdownTimer = null;
 let recordingStartedAt = 0;
 let clockTimer = null;
+let starFrames = null;
 
 /** Cancels every timer and engine subscription when the window goes away. */
 const lifespan = new AbortController();
@@ -46,6 +56,8 @@ const alive = () => !lifespan.signal.aborted;
 
 function stopEverything() {
   lifespan.abort();
+  if (starFrames) cancelAnimationFrame(starFrames);
+  starFrames = null;
   if (countdownTimer) clearInterval(countdownTimer);
   if (clockTimer) clearInterval(clockTimer);
   countdownTimer = null;
@@ -65,6 +77,9 @@ async function boot() {
   bindSettings();
   bindLibrary();
   bindShortcuts();
+  bindThemeAndMode();
+  bindAudio();
+  bindPlayer();
 
   const [snapshot, displays, settings] = await Promise.all([
     bridge.snapshot().catch(() => null),
@@ -75,6 +90,9 @@ async function boot() {
   if (snapshot) applySnapshot(snapshot);
   if (settings) applySnapshot(settings);
   applyDisplays(displays);
+  applyTheme();
+  applyMode();
+  refreshLibrary();
   $('#version-chip').textContent = `v${state.version}`;
   $('#version-chip').setAttribute("dir", "ltr");
   $('#about-version').textContent = toPersian(state.version);
@@ -100,6 +118,14 @@ function applySnapshot(snapshot) {
     monitorIndex: snapshot.monitorIndex ?? state.settings.monitorIndex,
     rememberLastDisplay: state.settings.rememberLastDisplay,
     language: "fa",
+    theme: snapshot.theme ?? state.settings.theme,
+    simpleMode: snapshot.simpleMode ?? state.settings.simpleMode,
+    quality: snapshot.quality ?? state.settings.quality,
+    audioSystem: snapshot.audioSystem ?? state.settings.audioSystem,
+    audioMicrophone: snapshot.audioMicrophone ?? state.settings.audioMicrophone,
+    audioBitrate: snapshot.audioBitrate ?? state.settings.audioBitrate,
+    systemGain: snapshot.systemGain ?? state.settings.systemGain,
+    micGain: snapshot.micGain ?? state.settings.micGain,
   };
   state.selectedDisplay = state.settings.monitorIndex ?? 0;
 }
@@ -114,12 +140,15 @@ function applyDisplays(displays) {
 function render() {
   renderDisplays();
   renderRail();
+  renderAudio();
   renderActiveDisplay();
   renderRecordButton();
   renderStatus();
   renderStorage();
   renderUpdate();
   renderSettings();
+  applyTheme();
+  applyMode();
 }
 
 function renderDisplays() {
@@ -262,8 +291,12 @@ function renderUpdate() {
 function renderSettings() {
   $('#settings-halo').checked = Boolean(state.settings.halo);
   $('#settings-remember').checked = Boolean(state.settings.rememberLastDisplay);
+  $('#settings-simple').checked = Boolean(state.settings.simpleMode);
   setSegmented('#settings-format', state.settings.format);
   setSegmented('#settings-fps', String(state.settings.fps));
+  setSegmented('#settings-quality', String(state.settings.quality));
+  setSegmented('#settings-bitrate', String(state.settings.audioBitrate));
+  setSegmented('#settings-theme', state.settings.theme);
 }
 
 function setSegmented(selector, value) {
@@ -292,10 +325,17 @@ function renderLibrary() {
   host.innerHTML = state.library
     .map(
       (clip, index) => `<article class="clip" data-index="${index}">
-        <span class="clip-thumb"><svg viewBox="0 0 14 14"><path d="M4 2.6l7 4.4-7 4.4z"/></svg></span>
+        <span class="clip-thumb" data-act="play" title="پخش">
+          <svg viewBox="0 0 14 14"><path d="M4 2.6l7 4.4-7 4.4z"/></svg>
+        </span>
         <div>
           <p class="clip-name" title="${clip.name}">${clip.name}</p>
-          <p class="clip-sub">${fileSize(clip.bytes)} · ${clipDate(clip.name) || "—"}</p>
+          <p class="clip-sub">
+            <span>${fileSize(clip.bytes)}</span>
+            <span class="dot-sep"></span>
+            <span>${clipDate(clip.name) || "—"}</span>
+            ${clip.hasAudio ? '<span class="badge-audio">صدا</span>' : ""}
+          </p>
         </div>
         <div class="clip-actions">
           <button class="icon-btn" data-act="reveal" title="نمایش در پوشه">
@@ -306,20 +346,21 @@ function renderLibrary() {
     )
     .join("");
 
-  $$(".icon-btn", host).forEach((button) => {
-    button.addEventListener("click", (event) => {
-      const clip = event.target.closest(".clip");
-      const item = state.library[Number(clip?.dataset.index ?? 0)];
-      if (item) bridge.revealFolder(item.path).catch(() => {});
+  $$("[data-act]", host).forEach((element) => {
+    element.addEventListener("click", (event) => {
+      const article = event.target.closest(".clip");
+      const clip = state.library[Number(article?.dataset.index ?? 0)];
+      if (!clip) return;
+      const act = element.dataset.act;
+      if (act === "play") playClip(clip);
+      else if (act === "reveal") bridge.revealFile(clip.path).catch(() => {});
     });
   });
 }
 
 /** The engine has no listing command yet; the folder is offered where it lives. */
 function bindLibrary() {
-  $('#refresh-library')?.addEventListener("click", () => {
-    toast("کتابخانه", "فهرست پس از هر ضبط به‌روز می‌شود.", "info");
-  });
+  $('#refresh-library')?.addEventListener("click", refreshLibrary);
   renderLibrary();
 }
 
@@ -559,6 +600,9 @@ function runCountdown(seconds) {
 }
 
 function startClock() {
+  // Nothing to count before the take begins: a meter test would otherwise leave
+  // a timer behind for a whole second.
+  if (state.status !== "recording") return;
   stopClock();
   clockTimer = setInterval(() => {
     if (!alive() || state.status !== "recording") return;
@@ -571,6 +615,269 @@ function startClock() {
 function stopClock() {
   if (clockTimer) clearInterval(clockTimer);
   clockTimer = null;
+}
+
+
+/* ── theme & mode ─────────────────────────────────────────────────────────── */
+
+const prefersLight = () =>
+  typeof window.matchMedia === "function" &&
+  window.matchMedia("(prefers-color-scheme: light)").matches;
+
+/** Resolves "auto" against the operating system, then paints the document. */
+function applyTheme() {
+  const choice = state.settings.theme || "night";
+  const resolved = choice === "auto" ? (prefersLight() ? "dawn" : "night") : choice;
+  document.documentElement.dataset.theme = resolved;
+  document.documentElement.style.colorScheme = resolved === "dawn" ? "light" : "dark";
+  setSegmented("#settings-theme", choice);
+}
+
+function applyMode() {
+  document.body.dataset.mode = state.settings.simpleMode ? "simple" : "advanced";
+}
+
+function bindThemeAndMode() {
+  $('#theme-toggle')?.addEventListener("click", () => {
+    // The title button flips straight between the two, and leaves "auto" behind.
+    state.settings.theme = document.documentElement.dataset.theme === "dawn" ? "night" : "dawn";
+    applyTheme();
+    persistSettings();
+  });
+
+  $('#mode-toggle')?.addEventListener("click", () => {
+    state.settings.simpleMode = !state.settings.simpleMode;
+    applyMode();
+    render();
+    persistSettings();
+    toast(
+      state.settings.simpleMode ? "حالت ساده" : "حالت پیشرفته",
+      state.settings.simpleMode ? "فقط گزینه‌های ضروری" : "همهٔ تنظیمات باز شد",
+      "info"
+    );
+  });
+
+  $('#settings-simple')?.addEventListener("change", (event) => {
+    state.settings.simpleMode = event.target.checked;
+    applyMode();
+    persistSettings();
+  });
+
+  bindSegmented('#settings-theme', (value) => {
+    state.settings.theme = value;
+    applyTheme();
+    persistSettings();
+  });
+
+  bindSegmented('#settings-quality', (value) => {
+    state.settings.quality = Number(value);
+    persistSettings();
+  });
+
+  bindSegmented('#settings-bitrate', (value) => {
+    state.settings.audioBitrate = Number(value);
+    persistSettings();
+  });
+
+  // "auto" should follow the system while the app is open.
+  if (typeof window.matchMedia === "function") {
+    const query = window.matchMedia("(prefers-color-scheme: light)");
+    const onChange = () => state.settings.theme === "auto" && applyTheme();
+    if (query.addEventListener) query.addEventListener("change", onChange);
+    else if (query.addListener) query.addListener(onChange);
+  }
+}
+
+/* ── audio ────────────────────────────────────────────────────────────────── */
+
+function anyAudio() {
+  return Boolean(state.settings.audioSystem || state.settings.audioMicrophone);
+}
+
+function renderAudio() {
+  const system = $('#audio-system');
+  const mic = $('#audio-mic');
+  const master = $('#audio-master');
+  if (!system || !mic || !master) return;
+
+  system.checked = Boolean(state.settings.audioSystem);
+  mic.checked = Boolean(state.settings.audioMicrophone);
+  master.checked = anyAudio();
+
+  $('#audio-strip').classList.toggle("is-muted", !anyAudio());
+  $('#audio-system-row').classList.toggle("is-off", !state.settings.audioSystem);
+  $('#audio-mic-row').classList.toggle("is-off", !state.settings.audioMicrophone);
+
+  const systemSlider = $('#gain-system');
+  const micSlider = $('#gain-mic');
+  systemSlider.value = String(Math.round(state.settings.systemGain * 100));
+  micSlider.value = String(Math.round(state.settings.micGain * 100));
+  paintSlider(systemSlider);
+  paintSlider(micSlider);
+  $('#gain-system-value').textContent = `${toPersian(Math.round(state.settings.systemGain * 100))}٪`;
+  $('#gain-mic-value').textContent = `${toPersian(Math.round(state.settings.micGain * 100))}٪`;
+}
+
+/** Fills the track up to the thumb, so the slider reads like a level. */
+function paintSlider(slider) {
+  const min = Number(slider.min || 0);
+  const max = Number(slider.max || 100);
+  const percent = ((Number(slider.value) - min) / (max - min)) * 100;
+  slider.style.setProperty("--fill", `${percent}%`);
+}
+
+function bindAudio() {
+  $('#audio-master')?.addEventListener("change", (event) => {
+    const on = event.target.checked;
+    state.settings.audioSystem = on;
+    state.settings.audioMicrophone = false;
+    if (!on) state.settings.audioMicrophone = false;
+    // Turning audio on with MKV selected would be a silent file.
+    if (on && state.settings.format !== "mp4") {
+      state.settings.format = "mp4";
+      toast("قالب MP4", "صدا فقط در MP4 ذخیره می‌شود.", "info");
+    }
+    render();
+    persistSettings();
+  });
+
+  $('#audio-system')?.addEventListener("change", (event) => {
+    state.settings.audioSystem = event.target.checked;
+    if (event.target.checked && state.settings.format !== "mp4") {
+      state.settings.format = "mp4";
+      toast("قالب MP4", "صدا فقط در MP4 ذخیره می‌شود.", "info");
+    }
+    render();
+    persistSettings();
+  });
+
+  $('#audio-mic')?.addEventListener("change", (event) => {
+    state.settings.audioMicrophone = event.target.checked;
+    if (event.target.checked) {
+      state.settings.format = "mp4";
+    }
+    render();
+    persistSettings();
+  });
+
+  const gains = [
+    ['#gain-system', 'systemGain', '#gain-system-value'],
+    ['#gain-mic', 'micGain', '#gain-mic-value'],
+  ];
+  for (const [selector, key, label] of gains) {
+    const slider = $(selector);
+    slider?.addEventListener("input", () => {
+      state.settings[key] = Number(slider.value) / 100;
+      paintSlider(slider);
+      $(label).textContent = `${toPersian(Math.round(state.settings[key] * 100))}٪`;
+    });
+    slider?.addEventListener("change", () => persistSettings());
+  }
+
+  // A format switch away from MP4 has to turn audio off, or the take would be
+  // rejected by the engine.
+  document.querySelectorAll('#format-group [data-value]').forEach((button) => {
+    button.addEventListener("click", () => {
+      if (button.dataset.value !== "mp4" && anyAudio()) {
+        state.settings.audioSystem = false;
+        state.settings.audioMicrophone = false;
+        toast("صدا خاموش شد", "MKV فعلاً صدا را نگه نمی‌دارد.", "info");
+      }
+    });
+  });
+}
+
+function renderMeters(systemPeak, micPeak) {
+  const system = document.querySelector('.meter[data-for="system"] span');
+  const mic = document.querySelector('.meter[data-for="mic"] span');
+  if (system) system.style.width = `${Math.min(100, Math.round(systemPeak * 100))}%`;
+  if (mic) mic.style.width = `${Math.min(100, Math.round(micPeak * 100))}%`;
+}
+
+/* ── library & player ─────────────────────────────────────────────────────── */
+
+async function refreshLibrary() {
+  const clips = await bridge.listClips().catch(() => []);
+  state.library = Array.isArray(clips) ? clips : [];
+  renderLibrary();
+}
+
+async function playClip(clip) {
+  if (!clip) return;
+  state.playing = clip;
+  const player = $('#player');
+  const video = $('#player-video');
+  if (!player || !video) return;
+
+  // The scope starts empty: the engine has to grant this exact file before the
+  // WebView is allowed to read it.
+  await bridge.playClip(clip.path).catch((error) => {
+    toast("پخش نشد", String(error?.message ?? error ?? ""), "bad");
+  });
+
+  // The asset protocol is what lets the WebView read a file outside the bundle.
+  video.src = assetUrl(clip.path);
+  video.load();
+  const attempt = video.play?.();
+  if (attempt && typeof attempt.catch === "function") {
+    attempt.catch(() => {
+      toast("پخش آماده است", "دکمهٔ پخش را بزن.", "info");
+    });
+  }
+  $('#player-name').textContent = clip.name;
+  $('#player-sub').textContent = `${fileSize(clip.bytes)} · ${clipDate(clip.name) || "—"}`;
+  player.hidden = false;
+  // Older WebViews and test DOMs may not implement this.
+  player.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+}
+
+/** A path on disk → the URL the WebView can actually load. */
+function assetUrl(path) {
+  const converted = String(path).replace(/\\/g, "/");
+  if (window.__TAURI__?.core?.convertFileSrc) return window.__TAURI__.core.convertFileSrc(path);
+  return `asset://localhost/${encodeURIComponent(converted)}`;
+}
+
+function stopPlaying() {
+  const video = $('#player-video');
+  if (video) {
+    video.pause?.();
+    video.removeAttribute("src");
+    video.load?.();
+  }
+  state.playing = null;
+  $('#player').hidden = true;
+}
+
+function bindPlayer() {
+  $('#player-close')?.addEventListener("click", stopPlaying);
+
+  $('#player-open-folder')?.addEventListener("click", () => {
+    if (state.playing) bridge.revealFile(state.playing.path).catch(() => {});
+  });
+
+  $('#player-delete')?.addEventListener("click", async () => {
+    const clip = state.playing;
+    if (!clip) return;
+    try {
+      await bridge.deleteClip(clip.path);
+      stopPlaying();
+      await refreshLibrary();
+      toast("حذف شد", clip.name, "good");
+    } catch (error) {
+      toast("حذف نشد", String(error?.message ?? error ?? ""), "bad");
+    }
+  });
+
+  $('#preview-expand')?.addEventListener("click", () => {
+    $('#preview').classList.toggle("is-expanded");
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape") {
+      $('#preview').classList.remove("is-expanded");
+      stopPlaying();
+    }
+  });
 }
 
 /* ── engine events ────────────────────────────────────────────────────────── */
@@ -612,8 +919,9 @@ async function subscribeEngine() {
       toast("ضبط ذخیره شد", `${payload.name} · ${fileSize(payload.bytes)}`, "good");
     }
     resetPreview();
+    renderMeters(0, 0);
     render();
-    renderLibrary();
+    refreshLibrary();
   });
 
   await bridge.event("kadrin://failed", (message) => {
@@ -623,6 +931,16 @@ async function subscribeEngine() {
     resetPreview();
     render();
     toast("ضبط ناتمام ماند", String(message ?? ""), "bad");
+  });
+
+  await bridge.event("kadrin://levels", (payload) => {
+    if (!alive() || !payload) return;
+    renderMeters(payload.system ?? 0, payload.mic ?? 0);
+  });
+
+  await bridge.event("kadrin://warning", (message) => {
+    if (!alive()) return;
+    toast("هشدار", String(message ?? ""), "info");
   });
 
   await bridge.event("kadrin://update-progress", (payload) => {
@@ -685,6 +1003,8 @@ let persistTimer = null;
 function persistSettings() {
   if (persistTimer) clearTimeout(persistTimer);
   persistTimer = setTimeout(() => {
+    // The window may have gone away between the change and this flush.
+    if (!alive()) return;
     const payload = {
       outputDir: state.settings.outputDir,
       halo: state.settings.halo,
@@ -694,6 +1014,14 @@ function persistSettings() {
       countdown: state.settings.countdown,
       language: "fa",
       rememberLastDisplay: state.settings.rememberLastDisplay,
+      theme: state.settings.theme,
+      simpleMode: state.settings.simpleMode,
+      quality: state.settings.quality,
+      audioSystem: state.settings.audioSystem,
+      audioMicrophone: state.settings.audioMicrophone,
+      audioBitrate: state.settings.audioBitrate,
+      systemGain: state.settings.systemGain,
+      micGain: state.settings.micGain,
     };
     bridge.saveSettings(payload).catch(() => {});
   }, 220);
@@ -755,12 +1083,12 @@ function drawStars() {
       context.fillStyle = `rgba(198, 212, 255, ${twinkle * 0.62})`;
       context.fill();
     }
-    requestAnimationFrame(frame);
+    starFrames = requestAnimationFrame(frame);
   }
 
   resize();
   window.addEventListener("resize", resize);
-  requestAnimationFrame(frame);
+  starFrames = requestAnimationFrame(frame);
 }
 
 /* ── go ───────────────────────────────────────────────────────────────────── */
