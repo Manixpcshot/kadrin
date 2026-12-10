@@ -1,7 +1,7 @@
 # Changelog
 
 
-## Unreleased
+## 0.5.4 — 2026-12-10
 
 ### Changed
 
@@ -28,6 +28,12 @@
   are written to a `.partial` file and renamed only when the take ends well.
 - Clicking record twice during the countdown can no longer start two recorders.
 
+_Nothing yet — add bullets here and the next push to main publishes a release._
+
+## Unreleased
+
+_Nothing yet — add bullets here and the next push to main publishes a release._
+
 ## 0.5.3 — 2026-12-10
 
 ### Fixed
@@ -48,10 +54,6 @@
 
 - The web studio shows the real version in its sidebar and update dialog
   (v0.5.2 → v0.5.3), plus the matching Persian strings.
-
-## Unreleased
-
-_Nothing yet — add bullets here and the next push to main publishes a release._
 
 ## 0.5.2 — 2026-12-09
 
