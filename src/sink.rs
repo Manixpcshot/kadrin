@@ -15,27 +15,7 @@ pub trait VideoSink {
     fn push_audio(&mut self, _frame: &[u8]) -> Result<(), String> {
         Ok(())
     }
-    fn has_audio(&self) -> bool {
-        false
-    }
-    /// Hands the `AVCDecoderConfigurationRecord` to containers that need it in
-    /// their header. It only exists once the encoder has produced a picture, so
-    /// the pipeline sets it as soon as it is available.
-    fn set_config(&mut self, _config: &[u8]) {}
     fn finish(self: Box<Self>) -> Result<(), String>;
-}
-
-/// A sink that keeps nothing. It only exists so a finished sink can be moved
-/// out of the `&mut Box<dyn VideoSink>` the pipeline holds.
-pub struct NullSink;
-
-impl VideoSink for NullSink {
-    fn push_frame(&mut self, _frame: &[u8], _keyframe: bool, _duration: u32) -> Result<(), String> {
-        Ok(())
-    }
-    fn finish(self: Box<Self>) -> Result<(), String> {
-        Ok(())
-    }
 }
 
 struct Mp4Sink(Mp4Writer<File>);
@@ -52,14 +32,6 @@ impl VideoSink for Mp4Sink {
         self.0
             .push_audio(frame)
             .map_err(|error| format!("Could not write an audio frame: {error}"))
-    }
-
-    fn has_audio(&self) -> bool {
-        self.0.has_audio()
-    }
-
-    fn set_config(&mut self, config: &[u8]) {
-        self.0.set_config(config.to_vec());
     }
 
     fn finish(self: Box<Self>) -> Result<(), String> {
@@ -95,7 +67,6 @@ pub fn open_sink(
     file: File,
     width: u32,
     height: u32,
-    fps: u32,
     format: DiskFormat,
     config: &[u8],
     audio_config: Option<Vec<u8>>,
@@ -104,7 +75,7 @@ pub fn open_sink(
         return Err("The video encoder produced no decoder configuration".to_string());
     }
     match format {
-        DiskFormat::Mp4 => Mp4Writer::open(file, width, height, fps, config.to_vec(), audio_config)
+        DiskFormat::Mp4 => Mp4Writer::open(file, width, height, config.to_vec(), audio_config)
             .map(|writer| Box::new(Mp4Sink(writer)) as Box<dyn VideoSink>)
             .map_err(|error| format!("Could not create the MP4 file: {error}")),
         DiskFormat::Mkv => {

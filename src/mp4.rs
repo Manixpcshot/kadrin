@@ -14,7 +14,6 @@ pub struct Mp4Writer<W: Write + Seek> {
     writer: W,
     width: u32,
     height: u32,
-    fps: u32,
     mdat_start: u64,
     mdat_size_position: u64,
     sample_sizes: Vec<u32>,
@@ -47,7 +46,6 @@ impl<W: Write + Seek> Mp4Writer<W> {
         mut writer: W,
         width: u32,
         height: u32,
-        fps: u32,
         config: Vec<u8>,
         audio_config: Option<Vec<u8>>,
     ) -> io::Result<Self> {
@@ -75,7 +73,6 @@ impl<W: Write + Seek> Mp4Writer<W> {
             writer,
             width,
             height,
-            fps: fps.max(1),
             mdat_start,
             mdat_size_position,
             sample_sizes: Vec::new(),
@@ -89,16 +86,6 @@ impl<W: Write + Seek> Mp4Writer<W> {
                 chunk_offsets: Vec::new(),
             }),
         })
-    }
-
-    pub fn has_audio(&self) -> bool {
-        self.audio.is_some()
-    }
-
-    /// The H.264 configuration must be known before the header is written, so
-    /// it is set once the encoder has produced it.
-    pub fn set_config(&mut self, config: Vec<u8>) {
-        self.config = config;
     }
 
     /// Writes one H.264 access unit as one sample.
@@ -152,7 +139,6 @@ impl<W: Write + Seek> Mp4Writer<W> {
     }
 
     fn build_moov(&self) -> Vec<u8> {
-        let frame_count = self.sample_sizes.len() as u32;
         let video_duration: u32 = self.sample_durations.iter().copied().sum();
         let audio_samples = self
             .audio
@@ -528,7 +514,7 @@ mod tests {
     #[test]
     fn writes_extended_mdat_and_moov() {
         let mut output = Cursor::new(Vec::new());
-        let mut writer = Mp4Writer::open(&mut output, 640, 480, 30, test_config(), None).unwrap();
+        let mut writer = Mp4Writer::open(&mut output, 640, 480, test_config(), None).unwrap();
         writer.push_frame(b"first-h264-sample", true, 3000).unwrap();
         writer
             .push_frame(b"second-h264-sample", false, 3000)
@@ -574,7 +560,7 @@ mod tests {
     #[test]
     fn rejects_empty_video() {
         let mut output = Cursor::new(Vec::new());
-        let writer = Mp4Writer::open(&mut output, 320, 240, 30, test_config(), None).unwrap();
+        let writer = Mp4Writer::open(&mut output, 320, 240, test_config(), None).unwrap();
         assert!(writer.finish().is_err());
     }
 
@@ -582,15 +568,8 @@ mod tests {
     fn an_audio_track_lands_beside_the_video_track() {
         let mut output = Cursor::new(Vec::new());
         // Two bytes is not a real ASC, but the muxer only has to carry them.
-        let mut writer = Mp4Writer::open(
-            &mut output,
-            640,
-            480,
-            30,
-            test_config(),
-            Some(vec![0x11, 0x90]),
-        )
-        .unwrap();
+        let mut writer =
+            Mp4Writer::open(&mut output, 640, 480, test_config(), Some(vec![0x11, 0x90])).unwrap();
         assert!(writer.has_audio());
         writer.push_frame(b"a-video-frame", true, 3000).unwrap();
         writer.push_audio(b"an-aac-frame").unwrap();
@@ -611,7 +590,7 @@ mod tests {
     #[test]
     fn uneven_frame_timing_lands_in_the_time_table() {
         let mut output = Cursor::new(Vec::new());
-        let mut writer = Mp4Writer::open(&mut output, 320, 240, 30, test_config(), None).unwrap();
+        let mut writer = Mp4Writer::open(&mut output, 320, 240, test_config(), None).unwrap();
         // Three quick frames, then a stall: the kind of gap a busy machine
         // produces, and exactly what a fixed 1/fps table would hide.
         writer.push_frame(b"a", true, 3_000).unwrap();
@@ -647,7 +626,7 @@ mod tests {
     #[test]
     fn audio_without_an_audio_track_is_a_no_op() {
         let mut output = Cursor::new(Vec::new());
-        let mut writer = Mp4Writer::open(&mut output, 320, 240, 30, test_config(), None).unwrap();
+        let mut writer = Mp4Writer::open(&mut output, 320, 240, test_config(), None).unwrap();
         writer.push_frame(b"frame", true, 3000).unwrap();
         writer.push_audio(b"ignored").unwrap();
         writer.finish().unwrap();
@@ -656,13 +635,12 @@ mod tests {
     }
 
     #[test]
-    fn frame_rate_changes_the_video_duration() {
-        let duration_for = |fps: u32| {
+    fn the_movie_duration_is_the_sum_of_its_samples() {
+        let duration_for = |count: usize, ticks: u32| {
             let mut output = Cursor::new(Vec::new());
-            let mut writer =
-                Mp4Writer::open(&mut output, 16, 16, fps, test_config(), None).unwrap();
-            for _ in 0..fps {
-                writer.push_frame(b"f", true, 3000).unwrap();
+            let mut writer = Mp4Writer::open(&mut output, 16, 16, test_config(), None).unwrap();
+            for _ in 0..count {
+                writer.push_frame(b"f", true, ticks).unwrap();
             }
             writer.finish().unwrap();
             let bytes = output.into_inner();
@@ -671,7 +649,9 @@ mod tests {
             let at = position + 4 + 12;
             u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap())
         };
-        assert_eq!(duration_for(30), MOVIE_TIMESCALE, "one second at 30 fps");
-        assert_eq!(duration_for(60), MOVIE_TIMESCALE, "one second at 60 fps");
+        // 30 frames at 1/30 s each is one second, whatever the fps was set to.
+        assert_eq!(duration_for(30, 3_000), MOVIE_TIMESCALE, "one second");
+        // 60 frames at 1/60 s each is also one second.
+        assert_eq!(duration_for(60, 1_500), MOVIE_TIMESCALE, "one second");
     }
 }

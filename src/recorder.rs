@@ -18,7 +18,7 @@ use crate::audio::{self, AudioSource};
 use crate::capture::{draw_cursor_overlay, ScreenCapture};
 use crate::model::{DiskFormat, DiskRecordingSettings};
 use crate::session::{output_path, partial_path};
-use crate::sink::{open_sink, NullSink, VideoSink};
+use crate::sink::{open_sink, VideoSink};
 use crate::video::{EncodedSample, VideoEncoder};
 
 pub const FPS: u32 = 30;
@@ -39,7 +39,6 @@ const KEYFRAME_SECONDS: u32 = 2;
 pub struct ContainerPlan {
     file: File,
     format: DiskFormat,
-    fps: u32,
     audio_config: Option<Vec<u8>>,
 }
 
@@ -162,7 +161,6 @@ pub fn record_to_path(
     let container = ContainerPlan {
         file: File::create(temp_path).map_err(|error| error.to_string())?,
         format: settings.format,
-        fps: settings.fps,
         audio_config,
     };
     run_pipeline(
@@ -290,7 +288,6 @@ pub fn run_pipeline(
                     .map_err(|error| error.to_string())?,
                 encoder.width(),
                 encoder.height(),
-                container.fps,
                 container.format,
                 encoder.config(),
                 audio_config.clone(),
@@ -379,7 +376,6 @@ pub fn run_pipeline(
                 .map_err(|error| error.to_string())?,
             encoder.width(),
             encoder.height(),
-            container.fps,
             container.format,
             encoder.config(),
             audio_config.clone(),
@@ -572,7 +568,6 @@ pub fn smoke_test() -> Result<(), String> {
             File::create(&path).map_err(|error| error.to_string())?,
             monitor.width as u32,
             monitor.height as u32,
-            30,
             format,
             &config,
             None,
@@ -662,7 +657,6 @@ mod tests {
         ContainerPlan {
             file: File::create(&path).expect("a scratch file"),
             format: DiskFormat::Mp4,
-            fps: 30,
             audio_config: None,
         }
     }
@@ -697,7 +691,6 @@ mod tests {
         let plan = ContainerPlan {
             file: File::create(&path).expect("a scratch file"),
             format: DiskFormat::Mp4,
-            fps: 30,
             audio_config: None,
         };
         run_pipeline(

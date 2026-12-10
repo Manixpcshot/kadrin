@@ -99,11 +99,6 @@ impl VideoEncoder {
         &self.config
     }
 
-    /// Pictures encoded so far.
-    pub fn frames_in(&self) -> i64 {
-        self.frames_in
-    }
-
     /// Encodes one BGRA screen frame.
     pub fn encode(
         &mut self,
@@ -277,7 +272,7 @@ mod tests {
         let mut y = vec![0u8; 4];
         let mut u = vec![0u8; 1];
         let mut v = vec![0u8; 1];
-        let bgra = vec![0u8, 0, 255, 255].repeat(4);
+        let bgra = [0u8, 0, 255, 255].repeat(4);
 
         bgra_to_yuv420(&bgra, width, height, width, height, &mut y, &mut u, &mut v);
 
