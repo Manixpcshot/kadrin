@@ -16,7 +16,7 @@ use crate::audio::{self, AudioSource};
 use crate::capture::{draw_cursor_overlay, ScreenCapture};
 use crate::model::{DiskFormat, DiskRecordingSettings};
 use crate::session::{output_path, partial_path};
-use crate::sink::{open_sink, VideoSink};
+use crate::sink::{open_sink, NullSink, VideoSink};
 
 pub const FPS: u32 = 30;
 /// A light preview frame every N frames. It is encoded on this thread, so the
@@ -390,6 +390,7 @@ pub fn smoke_test() -> Result<(), String> {
         capture.pixels(),
         monitor.width as usize,
         monitor.height as usize,
+        82,
     )?;
     if jpeg.len() < 512 {
         return Err("The captured frame was unexpectedly small.".to_string());
@@ -401,7 +402,9 @@ pub fn smoke_test() -> Result<(), String> {
             File::create(&path).map_err(|error| error.to_string())?,
             monitor.width as u32,
             monitor.height as u32,
+            30,
             format,
+            None,
         )?;
         sink.push_frame(&jpeg)?;
         sink.finish()?;
@@ -492,12 +495,17 @@ mod tests {
             stopper.store(true, Ordering::Relaxed);
         });
 
+        let config = PipelineConfig {
+            width: 96,
+            height: 64,
+            halo_enabled: true,
+            ..PipelineConfig::default()
+        };
         run_pipeline(
             StubFrames::new(96, 64),
             &mut sink,
-            96,
-            64,
-            true,
+            &config,
+            Vec::new(),
             stop,
             &sender,
         )
@@ -529,12 +537,17 @@ mod tests {
         }
         let mut sink: Box<dyn VideoSink> = Box::new(MemorySink { frames: Vec::new() });
         let (sender, _receiver) = std::sync::mpsc::channel();
+        let config = PipelineConfig {
+            width: 10,
+            height: 10,
+            halo_enabled: false,
+            ..PipelineConfig::default()
+        };
         let error = run_pipeline(
             Broken,
             &mut sink,
-            10,
-            10,
-            false,
+            &config,
+            Vec::new(),
             Arc::new(AtomicBool::new(false)),
             &sender,
         )
@@ -544,14 +557,14 @@ mod tests {
 
     #[test]
     fn jpeg_encoding_rejects_a_degenerate_frame() {
-        assert!(encode_jpeg(&[], 0, 0).is_err());
-        assert!(encode_jpeg(&[0u8; 64], 4, 4).is_ok());
+        assert!(encode_jpeg(&[], 0, 0, 82).is_err());
+        assert!(encode_jpeg(&[0u8; 64], 4, 4, 82).is_ok());
     }
 
     #[test]
     fn jpeg_encoding_ignores_trailing_bytes() {
         let mut frame = vec![0u8; 4 * 4 * 4 + 3];
         frame[0] = 255;
-        assert!(encode_jpeg(&frame, 4, 4).is_ok());
+        assert!(encode_jpeg(&frame, 4, 4, 82).is_ok());
     }
 }

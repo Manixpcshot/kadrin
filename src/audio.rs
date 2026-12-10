@@ -94,8 +94,9 @@ mod wasapi {
     use super::AudioSource;
     use std::ptr;
     use windows::Win32::Media::Audio::{
-        eConsole, eRender, IAudioCaptureClient, IAudioClient, IMMDeviceEnumerator,
-        MMDeviceEnumerator, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, WAVEFORMATEX,
+        eCapture, eConsole, eRender, IAudioCaptureClient, IAudioClient, IMMDevice,
+        IMMDeviceCollection, IMMDeviceEnumerator, MMDeviceEnumerator, AUDCLNT_SHAREMODE_SHARED,
+        AUDCLNT_STREAMFLAGS_LOOPBACK, DEVICE_STATE_ACTIVE, WAVEFORMATEX,
     };
     use windows::Win32::System::Com::{
         CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_ALL, COINIT_MULTITHREADED,
@@ -291,6 +292,50 @@ mod wasapi {
 
     /// Friendly device names for the settings screen.
     pub fn device_lists() -> (Vec<String>, Vec<String>) {
-        (Vec::new(), Vec::new())
+        com_init();
+        unsafe {
+            let Ok(enumerator) =
+                CoCreateInstance::<_, IMMDeviceEnumerator>(&MMDeviceEnumerator, None, CLSCTX_ALL)
+            else {
+                return (Vec::new(), Vec::new());
+            };
+            let names = |flow| -> Vec<String> {
+                let Ok(collection) = enumerator.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE)
+                else {
+                    return Vec::new();
+                };
+                endpoint_names(&collection)
+            };
+            (names(eRender), names(eCapture))
+        }
+    }
+
+    /// The friendly name of every endpoint in a collection, skipping the ones
+    /// that refuse to open rather than failing the whole list.
+    fn endpoint_names(collection: &IMMDeviceCollection) -> Vec<String> {
+        let mut names = Vec::new();
+        let count = unsafe { collection.GetCount() }.unwrap_or(0);
+        for index in 0..count {
+            let Ok(device) = (unsafe { collection.Item(index) }) else {
+                continue;
+            };
+            if let Some(name) = friendly_name(&device) {
+                names.push(name);
+            }
+        }
+        names
+    }
+
+    fn friendly_name(device: &IMMDevice) -> Option<String> {
+        use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
+        use windows::Win32::System::Com::STGM_READ;
+
+        unsafe {
+            let store = device.OpenPropertyStore(STGM_READ).ok()?;
+            let value = store.GetValue(&PKEY_Device_FriendlyName).ok()?;
+            let wide = value.Anonymous.Anonymous.Anonymous.pwszVal;
+            let text = wide.to_string().ok()?;
+            (!text.is_empty()).then_some(text)
+        }
     }
 }

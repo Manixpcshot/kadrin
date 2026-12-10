@@ -19,6 +19,19 @@ pub trait VideoSink {
     fn finish(self: Box<Self>) -> Result<(), String>;
 }
 
+/// A sink that keeps nothing. It only exists so a finished sink can be moved
+/// out of the `&mut Box<dyn VideoSink>` the pipeline holds.
+pub struct NullSink;
+
+impl VideoSink for NullSink {
+    fn push_frame(&mut self, _jpeg: &[u8]) -> Result<(), String> {
+        Ok(())
+    }
+    fn finish(self: Box<Self>) -> Result<(), String> {
+        Ok(())
+    }
+}
+
 struct Mp4Sink(Mp4Writer<File>);
 struct MkvSink(MkvWriter<File>);
 

@@ -31,7 +31,7 @@ impl AacEncoder {
         params.channels = Some(CHANNELS);
         params.sample_format = Some(SampleFormat::F32);
         params.channel_layout = Some(ChannelLayout::Stereo);
-        params.bit_rate = Some(bitrate);
+        params.bit_rate = Some(u64::from(bitrate));
         let inner = make_encoder(&params).map_err(|error| error.to_string())?;
         Ok(Self { inner })
     }
