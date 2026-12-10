@@ -347,19 +347,24 @@ pub fn encode_jpeg(
 /// Downscales with a cheap box filter, then encodes; used only for the popup's
 /// live preview so the real recording keeps full quality.
 fn preview_jpeg(bgra: &[u8], width: usize, height: usize, quality: u8) -> Option<Vec<u8>> {
-    let scale = if width as u32 > PREVIEW_MAX_WIDTH {
-        PREVIEW_MAX_WIDTH as f64 / width as f64
-    } else {
-        1.0
-    };
-    let out_width = ((width as f64 * scale).round() as usize).max(1);
-    let out_height = ((height as f64 * scale).round() as usize).max(1);
+    let (out_width, out_height) = preview_size(width, height);
+    if out_width == 0 || out_height == 0 || width == 0 || height == 0 {
+        return None;
+    }
+
+    // One sampled pixel per step, not a resample of the whole frame: on a 4K
+    // display this touches a tenth of the pixels per preview, which is the
+    // difference between a smooth preview and a stuttering take.
+    let step_x = (width / out_width).max(1);
+    let step_y = (height / out_height).max(1);
     let mut rgb = vec![0u8; out_width * out_height * 3];
+
     for y in 0..out_height {
-        let source_y = (y as f64 / scale) as usize;
+        let source_y = (y * step_y).min(height - 1);
+        let row = source_y * width;
         for x in 0..out_width {
-            let source_x = (x as f64 / scale) as usize;
-            let index = (source_y.min(height - 1) * width + source_x.min(width - 1)) * 4;
+            let source_x = (x * step_x).min(width - 1);
+            let index = (row + source_x) * 4;
             if index + 2 >= bgra.len() {
                 continue;
             }
@@ -369,11 +374,25 @@ fn preview_jpeg(bgra: &[u8], width: usize, height: usize, quality: u8) -> Option
             rgb[target + 2] = bgra[index];
         }
     }
+
     let mut jpeg = Vec::new();
     Encoder::new(&mut jpeg, quality.clamp(40, 95).saturating_sub(22))
         .encode(&rgb, out_width as u16, out_height as u16, ColorType::Rgb)
         .ok()?;
     Some(jpeg)
+}
+
+/// The width and height of a preview frame, keeping the display's shape.
+fn preview_size(width: usize, height: usize) -> (usize, usize) {
+    if width == 0 || height == 0 {
+        return (0, 0);
+    }
+    if width as u32 <= PREVIEW_MAX_WIDTH {
+        return (width, height);
+    }
+    let out_width = PREVIEW_MAX_WIDTH as usize;
+    let out_height = (height * out_width / width).max(1);
+    (out_width, out_height)
 }
 
 /// Exercises capture and both containers without opening a window. Windows CI
@@ -553,6 +572,25 @@ mod tests {
         )
         .expect_err("a broken source must not succeed");
         assert!(error.contains("display unplugged"));
+    }
+
+    #[test]
+    fn a_preview_keeps_the_display_shape_and_stays_small() {
+        // 4K in, 640 wide out, same aspect, and it encodes.
+        let (width, height) = preview_size(3840, 2160);
+        assert_eq!(width, 640);
+        assert_eq!(height, 360);
+
+        // A display narrower than the cap is left alone.
+        assert_eq!(preview_size(480, 270), (480, 270));
+
+        // Nothing to shrink.
+        assert_eq!(preview_size(0, 0), (0, 0));
+
+        let frame = vec![0x7fu8; 3840 * 2160 * 4];
+        let jpeg = preview_jpeg(&frame, 3840, 2160, 82).expect("a preview encodes");
+        assert!(jpeg.starts_with(&[0xff, 0xd8]), "it is a JPEG");
+        assert!(jpeg.len() < 400_000, "and it stays small enough for IPC");
     }
 
     #[test]
