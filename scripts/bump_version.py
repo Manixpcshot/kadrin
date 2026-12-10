@@ -44,6 +44,15 @@ import sys
 import datetime
 from pathlib import Path
 
+# Windows consoles default to cp1252 (or similar) and cannot print "—" or "→",
+# which used to abort a release *after* the version bump had been written.
+# Reconfiguring to UTF-8 (with replacement) makes logging harmless everywhere.
+for stream in (sys.stdout, sys.stderr):
+    try:
+        stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
 CARGO_TOML = Path("Cargo.toml")
 CHANGELOG = Path("CHANGELOG.md")
 MARKER = re.compile(r"<!--\s*release:\s*(major|minor|patch)\s*-->", re.I)
@@ -94,6 +103,15 @@ def top_section(changelog: str) -> tuple[str, str] | None:
     if not match:
         return None
     return match.group("heading").strip(), match.group("body")
+
+
+def notes_for_version(changelog: str, version: str) -> str:
+    """Return the body of the `## <version>` section, if the changelog has one."""
+    for match in SECTION.finditer(changelog):
+        heading = match.group("heading").strip()
+        if heading.startswith(version):
+            return strip_markers(match.group("body")).strip()
+    return ""
 
 
 def is_unreleased(heading: str) -> bool:
@@ -198,6 +216,13 @@ def main(argv: list[str]) -> None:
     bump = forced_bump or (marker.group(1).lower() if marker else DEFAULT_BUMP)
 
     changelog_notes = strip_markers(body).strip() if body is not None else ""
+    if not has_bullets(changelog_notes):
+        # A retry for a version that was already written into the changelog (an
+        # earlier run failed after bumping) must still produce real notes.
+        existing = notes_for_version(changelog, previous)
+        if existing:
+            changelog_notes = existing
+            print(f"release: reusing the changelog entry for {previous}")
     if not has_bullets(body or ""):
         if not force:
             CHANGELOG.write_text(changelog, encoding="utf-8")

@@ -41,36 +41,6 @@ jobs:
             exit 1
           }
 
-      - name: Diagnose the release bump
-        shell: pwsh
-        env:
-          KADRIN_VERSION_FLOOR: v0.5.2
-        run: |
-          Write-Output "python: $(python --version 2>&1)"
-          $bytes = [System.IO.File]::ReadAllBytes("CHANGELOG.md")
-          $crlf = 0; for ($i=0; $i -lt $bytes.Length-1; $i++) { if ($bytes[$i] -eq 13 -and $bytes[$i+1] -eq 10) { $crlf++ } }
-          Write-Output "CRLF pairs: $crlf"
-          Get-Content CHANGELOG.md -TotalCount 6
-          Write-Output "--- bump ---"
-          python scripts/bump_version.py --force *> bump-diagnostics.txt
-          Write-Output "exit=$LASTEXITCODE"
-          Get-Content bump-diagnostics.txt
-          git --no-pager diff --stat | Out-File -Append bump-diagnostics.txt
-
-      - name: Surface bump diagnostics as annotations
-        if: always()
-        shell: pwsh
-        run: |
-          if (-not (Test-Path bump-diagnostics.txt)) { exit 0 }
-          $lines = Get-Content bump-diagnostics.txt | Select-Object -First 30
-          foreach ($line in $lines) {
-            $clean = ($line -replace "%", "%25" -replace "\r", "" -replace "\n", " ")
-            if ($clean.Length -gt 300) { $clean = $clean.Substring(0, 300) }
-            if ($clean.Trim().Length -gt 0) {
-              Write-Output "::error title=BUMP::$clean"
-            }
-          }
-
       - name: Run Clippy
         run: |
           cargo clippy --all-targets -- -D warnings *> clippy.log
