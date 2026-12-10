@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.8 — 2026-12-10
+
+### Changed
+
+- Maintenance release.
+
+## Unreleased
+
+_Nothing yet — add bullets here and the next push to main publishes a release._
 
 ## 0.5.7 — 2026-12-10
 
@@ -31,10 +40,6 @@
   popup says so once at the start.
 - The preview stays a small JPEG (one image, not a stream), but the video track
   no longer pays for a JPEG per frame.
-
-## Unreleased
-
-_Nothing yet — add bullets here and the next push to main publishes a release._
 
 ## 0.5.6 — 2026-12-10
 
