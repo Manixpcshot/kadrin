@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.6 — 2026-12-10
+
+### Changed
+
+- Maintenance release.
+
+## Unreleased
+
+_Nothing yet — add bullets here and the next push to main publishes a release._
 
 ## 0.5.5 — 2026-12-10
 
@@ -31,10 +40,6 @@
 - **Preview and playback.** The window chrome no longer overlaps content, and
   the player can actually load a file: the asset protocol is enabled and scoped
   to video files, and the CSP allows media.
-
-_Nothing yet — add bullets here and the next push to main publishes a release._
-
-## Unreleased
 
 _Nothing yet — add bullets here and the next push to main publishes a release._
 
