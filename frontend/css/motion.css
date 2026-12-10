@@ -1,0 +1,164 @@
+/* ───────────────────────────────────────────────────────────────────────────
+   Kadrin — motion & atmosphere
+   Kept in its own layer so the timing vocabulary stays in one place.
+   ─────────────────────────────────────────────────────────────────────────── */
+
+@keyframes drift1 {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  33% {
+    transform: translate3d(-46px, 38px, 0) scale(1.08);
+  }
+  66% {
+    transform: translate3d(28px, -30px, 0) scale(0.96);
+  }
+}
+
+@keyframes drift2 {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  40% {
+    transform: translate3d(52px, -42px, 0) scale(1.06);
+  }
+  75% {
+    transform: translate3d(-24px, 22px, 0) scale(0.94);
+  }
+}
+
+@keyframes drift3 {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.3;
+  }
+  50% {
+    transform: translate3d(-38px, -46px, 0) scale(1.12);
+    opacity: 0.42;
+  }
+}
+
+@keyframes drift4 {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+    opacity: 0.2;
+  }
+  50% {
+    transform: translate3d(34px, 44px, 0);
+    opacity: 0.32;
+  }
+}
+
+@keyframes livePulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.42;
+  }
+}
+
+@keyframes shimmer {
+  0% {
+    transform: translateX(-140%);
+  }
+  55%,
+  100% {
+    transform: translateX(140%);
+  }
+}
+
+@keyframes scan {
+  0% {
+    top: 0;
+    opacity: 0;
+  }
+  12% {
+    opacity: 1;
+  }
+  88% {
+    opacity: 1;
+  }
+  100% {
+    top: 100%;
+    opacity: 0;
+  }
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes floaty {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes countPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.55);
+    filter: blur(6px);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(1.04);
+    filter: blur(0);
+  }
+  100% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+}
+
+@keyframes haloBreathe {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.97);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+}
+
+@keyframes borderGlow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 1px rgba(150, 120, 255, 0.28), 0 0 32px -12px rgba(140, 112, 255, 0.5);
+  }
+  50% {
+    box-shadow: 0 0 0 1px rgba(150, 120, 255, 0.46), 0 0 42px -8px rgba(140, 112, 255, 0.8);
+  }
+}
+
+/* A live take breathes, very slightly, so the window feels awake. */
+.preview.is-live {
+  animation: borderGlow 4.2s ease-in-out infinite;
+}
+
+/* Thread-safe fallback for WebView2 builds without backdrop-filter. */
+@supports not (backdrop-filter: blur(1px)) {
+  .sidebar,
+  .titlebar,
+  .stage-rail,
+  .card {
+    background: rgba(13, 17, 36, 0.94);
+  }
+}

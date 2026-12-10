@@ -1,0 +1,334 @@
+/* ── reset ────────────────────────────────────────────────────────────────── */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: var(--font);
+  font-size: 14px;
+  line-height: 1.75;
+  color: var(--ink);
+  background: var(--bg0);
+  overflow: hidden;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  user-select: none;
+  cursor: default;
+}
+
+h1,
+h2,
+h3,
+p,
+dl,
+dd,
+dt {
+  margin: 0;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+input {
+  font: inherit;
+  color: inherit;
+}
+
+svg {
+  display: block;
+  overflow: visible;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+/* `display: block` above would otherwise defeat the `hidden` attribute. */
+[hidden] {
+  display: none !important;
+}
+
+::selection {
+  background: rgba(150, 120, 255, 0.35);
+}
+
+/* numbers and file paths stay LTR and tabular */
+[dir="ltr"],
+.mono {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+}
+
+/* ── scrollbars ───────────────────────────────────────────────────────────── */
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(178, 190, 255, 0.18) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  border-radius: var(--radius-pill);
+  border: 2px solid transparent;
+  background-clip: content-box;
+  background-color: rgba(178, 190, 255, 0.16);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(178, 190, 255, 0.3);
+}
+
+/* ── focus ────────────────────────────────────────────────────────────────── */
+
+:focus-visible {
+  outline: 2px solid rgba(150, 120, 255, 0.7);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+
+/* ── the frame ────────────────────────────────────────────────────────────── */
+
+.frame {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  isolation: isolate;
+  background:
+    radial-gradient(120% 90% at 88% -12%, rgba(58, 40, 122, 0.55), transparent 62%),
+    radial-gradient(90% 70% at 4% 108%, rgba(24, 46, 104, 0.5), transparent 60%),
+    linear-gradient(180deg, var(--bg1) 0%, var(--bg0) 100%);
+}
+
+/* ── shared bits ──────────────────────────────────────────────────────────── */
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--brd);
+  background: var(--glass);
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  backdrop-filter: blur(10px);
+}
+
+.chip-quiet {
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.04);
+  height: 22px;
+  font-size: 11px;
+  font-family: var(--mono);
+}
+
+.mini-btn {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  color: var(--muted);
+  transition: background var(--fast) var(--ease), color var(--fast) var(--ease);
+}
+
+.mini-btn svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transform: rotate(180deg);
+}
+
+.mini-btn:hover {
+  color: var(--ink);
+  background: var(--glass-hi);
+}
+
+.ghost-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--brd);
+  background: var(--glass);
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  font-weight: 500;
+  transition: all var(--fast) var(--ease);
+}
+
+.ghost-btn svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ghost-btn:hover {
+  color: var(--ink);
+  border-color: var(--brd-hi);
+  background: var(--glass-hi);
+  transform: translateY(-1px);
+}
+
+.ghost-btn:active {
+  transform: translateY(0) scale(0.985);
+}
+
+.ghost-btn.wide {
+  width: 100%;
+  justify-content: center;
+  margin-top: 4px;
+}
+
+/* ── toast ────────────────────────────────────────────────────────────────── */
+
+.toast-stack {
+  position: fixed;
+  inset-inline-end: 22px;
+  inset-block-end: 22px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.toast {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 250px;
+  max-width: 380px;
+  padding: 12px 15px;
+  border-radius: 15px;
+  border: 1px solid var(--brd-hi);
+  background: rgba(18, 22, 44, 0.92);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(22px) saturate(1.2);
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  pointer-events: auto;
+  overflow: hidden;
+  animation: toastIn var(--base) var(--ease-out) both;
+}
+
+.toast::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 3px;
+  background: var(--grad);
+}
+
+.toast[data-tone="good"]::before {
+  background: var(--good);
+}
+.toast[data-tone="bad"]::before {
+  background: var(--bad);
+}
+.toast[data-tone="info"]::before {
+  background: var(--violet);
+}
+
+.toast-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 9px;
+  background: var(--glass);
+  color: var(--ink);
+}
+
+.toast-icon svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.toast[data-tone="good"] .toast-icon {
+  color: var(--good);
+}
+.toast[data-tone="bad"] .toast-icon {
+  color: var(--bad);
+}
+
+.toast-body strong {
+  display: block;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.toast-body span {
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.toast.is-leaving {
+  animation: toastOut 220ms var(--ease) both;
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes toastOut {
+  to {
+    opacity: 0;
+    transform: translateX(-18px) scale(0.98);
+  }
+}

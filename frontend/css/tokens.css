@@ -1,0 +1,152 @@
+/* ───────────────────────────────────────────────────────────────────────────
+   Kadrin — design tokens
+   A dawn-over-indigo palette, carried over from the atria language and cooled
+   slightly so the recording red reads as an accent, not a warning.
+   ─────────────────────────────────────────────────────────────────────────── */
+
+@font-face {
+  font-family: "Vazirmatn";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../assets/fonts/vazirmatn-arabic-400-normal.woff2") format("woff2");
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200D;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../assets/fonts/vazirmatn-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2122;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("../assets/fonts/vazirmatn-arabic-500-normal.woff2") format("woff2");
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200D;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("../assets/fonts/vazirmatn-latin-500-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2122;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("../assets/fonts/vazirmatn-arabic-600-normal.woff2") format("woff2");
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200D;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("../assets/fonts/vazirmatn-latin-600-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2122;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../assets/fonts/vazirmatn-arabic-700-normal.woff2") format("woff2");
+  unicode-range: U+0600-06FF, U+0750-077F, U+08A0-08FF, U+FB50-FDFF, U+FE70-FEFF, U+200C-200D;
+}
+@font-face {
+  font-family: "Vazirmatn";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../assets/fonts/vazirmatn-latin-700-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+2000-206F, U+20AC, U+2122;
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("../assets/fonts/inter-latin-400-normal.woff2") format("woff2");
+}
+
+:root {
+  /* ── surfaces ── */
+  --bg0: #070917;
+  --bg1: #0d1124;
+  --bg2: #121734;
+  --panel: rgba(255, 255, 255, 0.038);
+  --panel-strong: rgba(255, 255, 255, 0.062);
+  --glass: rgba(255, 255, 255, 0.055);
+  --glass-hi: rgba(255, 255, 255, 0.092);
+  --brd: rgba(178, 190, 255, 0.11);
+  --brd-hi: rgba(178, 190, 255, 0.22);
+
+  /* ── ink ── */
+  --ink: #eef1ff;
+  --ink-soft: #c9d2ea;
+  --muted: #9aa6c6;
+  --faint: #6f7c9e;
+
+  /* ── accents ── */
+  --indigo: #9678ff;
+  --violet: #63a7ff;
+  --rose: #f18abd;
+  --amber: #ffc36e;
+  --good: #58d6ad;
+  --bad: #ff758f;
+  --rec: #ff5c7a;
+
+  --grad: linear-gradient(135deg, #8c70ff 0%, #5b9fff 52%, #ec8bd2 100%);
+  --grad-soft: linear-gradient(135deg, rgba(140, 112, 255, 0.26), rgba(91, 159, 255, 0.18) 55%, rgba(236, 139, 210, 0.2));
+  --grad-text: linear-gradient(100deg, #cbb9ff 0%, #a9cdff 45%, #ffc3e3 100%);
+
+  /* ── shape ── */
+  --radius: 18px;
+  --radius-sm: 12px;
+  --radius-lg: 26px;
+  --radius-pill: 999px;
+
+  /* ── depth ── */
+  --shadow-sm: 0 2px 8px rgba(4, 6, 16, 0.32);
+  --shadow: 0 18px 44px -18px rgba(3, 5, 14, 0.92), 0 2px 10px rgba(4, 6, 16, 0.4);
+  --shadow-lg: 0 40px 90px -34px rgba(2, 3, 10, 0.95), 0 6px 22px rgba(3, 5, 14, 0.5);
+  --glow-indigo: 0 0 0 1px rgba(150, 120, 255, 0.36), 0 10px 34px -10px rgba(140, 112, 255, 0.6);
+  --glow-rec: 0 0 0 1px rgba(255, 92, 122, 0.42), 0 12px 40px -12px rgba(255, 92, 122, 0.7);
+
+  /* ── motion ── */
+  --ease: cubic-bezier(0.22, 0.9, 0.28, 1);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --fast: 140ms;
+  --base: 240ms;
+  --slow: 520ms;
+
+  /* ── type ── */
+  --font: "Vazirmatn", "Segoe UI", Tahoma, sans-serif;
+  --mono: "Inter", "Cascadia Code", ui-monospace, monospace;
+
+  /* ── layout ── */
+  --titlebar-h: 52px;
+  --sidebar-w: 268px;
+}
+
+/* Windows high-contrast and reduced-motion users get a calmer frame. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --slow: 1ms;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}
