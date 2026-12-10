@@ -151,7 +151,7 @@ pub fn record_to_path(
     let (coded_width, coded_height) = coded_display_size(width, height)?;
     let bitrate = video_bitrate(coded_width, coded_height, settings.fps, settings.quality);
     let encoder = VideoEncoder::new(width, height, settings.fps, bitrate, KEYFRAME_SECONDS)?;
-    if (coded_width, coded_height) != (width & !1, height & !1) {
+    if encoder.is_downscaled() {
         // Said once, at the start, so a smaller-than-display file is never a
         // surprise. This is the price of encoding on the CPU in real time.
         let _ = events.send(RecorderEvent::Warning(format!(

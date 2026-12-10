@@ -396,7 +396,8 @@ mod tests {
 
     #[test]
     fn a_4k_display_is_coded_at_1080p_and_keeps_its_shape() {
-        let encoder = VideoEncoder::new(3840, 2160, 30, 8_000_000, 2).expect("the encoder starts");
+        let mut encoder =
+            VideoEncoder::new(3840, 2160, 30, 8_000_000, 2).expect("the encoder starts");
         assert_eq!((encoder.width(), encoder.height()), (1920, 1080));
         assert!(encoder.is_downscaled());
 
