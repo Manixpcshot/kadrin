@@ -52,12 +52,19 @@ impl DiskFormat {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct DiskRecordingSettings {
     pub monitor: Monitor,
     pub output_dir: std::path::PathBuf,
     pub halo_enabled: bool,
     pub format: DiskFormat,
+    pub fps: u32,
+    /// JPEG quality, 40–95.
+    pub quality: u8,
+    pub audio_bitrate: u32,
+    pub audio: crate::audio::AudioPlan,
+    pub system_gain: f32,
+    pub mic_gain: f32,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

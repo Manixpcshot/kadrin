@@ -19,6 +19,16 @@ pub struct Settings {
     pub language: String,
     pub countdown: u32,
     pub remember_last_display: bool,
+    /// "night", "dawn" or "auto" (follow Windows).
+    pub theme: String,
+    /// Simple mode hides the fine-grained controls.
+    pub simple_mode: bool,
+    pub quality: u8,
+    pub audio_system: bool,
+    pub audio_microphone: bool,
+    pub audio_bitrate: u32,
+    pub system_gain: f32,
+    pub mic_gain: f32,
 }
 
 impl Default for Settings {
@@ -32,6 +42,14 @@ impl Default for Settings {
             language: "fa".to_string(),
             countdown: 3,
             remember_last_display: true,
+            theme: "night".to_string(),
+            simple_mode: true,
+            quality: 82,
+            audio_system: true,
+            audio_microphone: false,
+            audio_bitrate: 128_000,
+            system_gain: 1.0,
+            mic_gain: 1.0,
         }
     }
 }
@@ -54,9 +72,30 @@ impl Settings {
     }
 
     /// Repairs anything a hand-edited or older config file could contain.
+    pub fn audio_plan(&self) -> crate::audio::AudioPlan {
+        crate::audio::AudioPlan {
+            system: self.audio_system,
+            microphone: self.audio_microphone,
+        }
+    }
+
     pub fn sanitized(mut self) -> Self {
         if !matches!(self.fps, 15 | 24 | 30 | 60) {
             self.fps = 30;
+        }
+        if !matches!(self.theme.as_str(), "night" | "dawn" | "auto") {
+            self.theme = "night".to_string();
+        }
+        self.quality = self.quality.clamp(40, 95);
+        if !matches!(self.audio_bitrate, 64_000 | 96_000 | 128_000 | 192_000) {
+            self.audio_bitrate = 128_000;
+        }
+        self.system_gain = self.system_gain.clamp(0.0, 2.0);
+        self.mic_gain = self.mic_gain.clamp(0.0, 2.0);
+        // Audio only travels in the MP4 container for now; do not offer an
+        // option that would silently produce a silent file.
+        if self.audio_system || self.audio_microphone {
+            self.format = "mp4".to_string();
         }
         if !matches!(self.countdown, 0 | 3 | 5 | 10) {
             self.countdown = 3;
@@ -161,6 +200,59 @@ mod tests {
         }
         .sanitized();
         assert_eq!(settings.disk_format(), DiskFormat::Mkv);
+    }
+
+    #[test]
+    fn audio_forces_the_mp4_container() {
+        let repaired = Settings {
+            format: "mkv".to_string(),
+            audio_microphone: true,
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(
+            repaired.format, "mp4",
+            "MKV cannot carry the audio track yet"
+        );
+        assert!(repaired.audio_plan().any());
+    }
+
+    #[test]
+    fn themes_are_limited_to_the_three_we_ship() {
+        assert_eq!(
+            Settings {
+                theme: "dawn".to_string(),
+                ..Settings::default()
+            }
+            .sanitized()
+            .theme,
+            "dawn"
+        );
+        assert_eq!(
+            Settings {
+                theme: "sunset".to_string(),
+                ..Settings::default()
+            }
+            .sanitized()
+            .theme,
+            "night"
+        );
+    }
+
+    #[test]
+    fn gains_and_quality_are_clamped_not_rejected() {
+        let repaired = Settings {
+            quality: 200,
+            system_gain: 9.0,
+            mic_gain: -2.0,
+            audio_bitrate: 12_345,
+            ..Settings::default()
+        }
+        .sanitized();
+        assert_eq!(repaired.quality, 95);
+        assert!((repaired.system_gain - 2.0).abs() < f32::EPSILON);
+        assert!(repaired.mic_gain.abs() < f32::EPSILON);
+        assert_eq!(repaired.audio_bitrate, 128_000);
     }
 
     #[test]

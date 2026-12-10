@@ -63,6 +63,14 @@ pub struct Snapshot {
     pub monitor_index: usize,
     pub last_output: Option<String>,
     pub recording_dir_exists: bool,
+    pub theme: String,
+    pub simple_mode: bool,
+    pub quality: u8,
+    pub audio_system: bool,
+    pub audio_microphone: bool,
+    pub audio_bitrate: u32,
+    pub system_gain: f32,
+    pub mic_gain: f32,
 }
 
 fn display_label(index: usize, monitor: &Monitor, primary: bool) -> String {
@@ -136,6 +144,14 @@ pub fn build_snapshot(state: &AppState, version: &str) -> Snapshot {
         monitor_index: inner.settings.monitor_index,
         last_output: inner.last_output.clone(),
         recording_dir_exists: output_dir.is_dir(),
+        theme: inner.settings.theme.clone(),
+        simple_mode: inner.settings.simple_mode,
+        quality: inner.settings.quality,
+        audio_system: inner.settings.audio_system,
+        audio_microphone: inner.settings.audio_microphone,
+        audio_bitrate: inner.settings.audio_bitrate,
+        system_gain: inner.settings.system_gain,
+        mic_gain: inner.settings.mic_gain,
     }
 }
 
@@ -165,6 +181,12 @@ pub fn start_recording(state: &AppState, app: &AppHandle) -> Result<(), String> 
         output_dir,
         halo_enabled: inner.settings.halo,
         format: inner.settings.disk_format(),
+        fps: inner.settings.fps,
+        quality: inner.settings.quality,
+        audio_bitrate: inner.settings.audio_bitrate,
+        audio: inner.settings.audio_plan(),
+        system_gain: inner.settings.system_gain,
+        mic_gain: inner.settings.mic_gain,
     };
 
     let stop = Arc::new(AtomicBool::new(false));
@@ -193,6 +215,15 @@ pub fn start_recording(state: &AppState, app: &AppHandle) -> Result<(), String> 
                 }
                 RecorderEvent::Preview(jpeg) => {
                     let _ = app_handle.emit("kadrin://preview", encode_base64(&jpeg));
+                }
+                RecorderEvent::Levels(system, mic) => {
+                    let _ = app_handle.emit(
+                        "kadrin://levels",
+                        serde_json::json!({ "system": system, "mic": mic }),
+                    );
+                }
+                RecorderEvent::Warning(message) => {
+                    let _ = app_handle.emit("kadrin://warning", message);
                 }
                 RecorderEvent::Finished(path) => {
                     finish_session(&app_handle, Some(path), None);
@@ -425,6 +456,127 @@ pub async fn install_update(app: AppHandle) -> Result<String, String> {
 }
 
 /// The popup's "keep recording" dismissal and window chrome all land here.
+
+// ── library ─────────────────────────────────────────────────────────────────
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipInfo {
+    pub path: String,
+    pub name: String,
+    pub bytes: u64,
+    /// Modification time, seconds since the Unix epoch, so the UI can sort.
+    pub modified: u64,
+    pub format: String,
+    pub has_audio: bool,
+}
+
+fn clip_from(path: &std::path::Path) -> Option<ClipInfo> {
+    let metadata = std::fs::metadata(path).ok()?;
+    if !metadata.is_file() {
+        return None;
+    }
+    let name = path.file_name()?.to_string_lossy().to_string();
+    let extension = path
+        .extension()
+        .map(|value| value.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    if extension != "mp4" && extension != "mkv" {
+        return None;
+    }
+    let modified = metadata
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_secs())
+        .unwrap_or(0);
+    Some(ClipInfo {
+        path: path.to_string_lossy().to_string(),
+        name,
+        bytes: metadata.len(),
+        modified,
+        format: extension,
+        // AAC only travels in MP4 for now, so an MP4 made by Kadrin may have
+        // audio; the player discovers the truth in a moment anyway.
+        has_audio: true,
+    })
+}
+
+/// Every take in the output folder, newest first.
+#[tauri::command]
+pub fn list_clips(state: State<'_, AppState>) -> Vec<ClipInfo> {
+    let directory = state
+        .inner
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .settings
+        .resolved_output_dir();
+    let Ok(entries) = std::fs::read_dir(&directory) else {
+        return Vec::new();
+    };
+    let mut clips: Vec<ClipInfo> = entries
+        .flatten()
+        .filter_map(|entry| clip_from(&entry.path()))
+        .collect();
+    clips.sort_by(|left, right| right.modified.cmp(&left.modified));
+    clips.truncate(200);
+    clips
+}
+
+/// One take, by path, for the player.
+#[tauri::command]
+pub fn clip_info(path: String) -> Option<ClipInfo> {
+    clip_from(&PathBuf::from(path))
+}
+
+#[tauri::command]
+pub fn clip_size(path: String) -> u64 {
+    std::fs::metadata(&path).map(|meta| meta.len()).unwrap_or(0)
+}
+
+#[tauri::command]
+pub fn reveal_file(path: String) -> Result<(), String> {
+    // Select the file itself rather than opening the folder blind.
+    let target = PathBuf::from(&path);
+    if !target.exists() {
+        return Err("That file is gone.".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        let mut command = std::process::Command::new("explorer.exe");
+        command.arg(format!("/select,{}", target.to_string_lossy()));
+        command
+    };
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut command = std::process::Command::new("open");
+        command.arg("-R").arg(&target);
+        command
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = {
+        let mut command = std::process::Command::new("xdg-open");
+        command.arg(target.parent().unwrap_or(&target));
+        command
+    };
+    command.spawn().map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub fn delete_clip(path: String) -> Result<(), String> {
+    std::fs::remove_file(&path).map_err(|error| error.to_string())
+}
+
+// ── audio ───────────────────────────────────────────────────────────────────
+
+/// Whether the machine actually has a microphone and an output device.
+#[tauri::command]
+pub fn audio_devices() -> serde_json::Value {
+    let (system, microphones) = crate::audio::devices();
+    serde_json::json!({ "system": system, "microphones": microphones })
+}
+
 /// "Do not ask me about this version again."
 #[tauri::command]
 pub fn ignore_update(tag: String) -> Result<(), String> {

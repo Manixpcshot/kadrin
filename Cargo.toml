@@ -16,6 +16,10 @@ tauri-build = { version = "2", features = [] }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 dirs = "5.0"
 jpeg-encoder = { version = "0.7", features = ["simd"] }
+# AAC-LC for the recorded audio track: MP4 needs AAC, and `<video>` in the
+# WebView can only play that. Pure Rust, so nothing has to be installed.
+oxideav-aac = "0.1"
+oxideav-core = "0.1"
 rfd = "0.15"
 semver = "1"
 serde = { version = "1", features = ["derive"] }
@@ -27,6 +31,8 @@ ureq = { version = "2", features = ["json"] }
 windows = { version = "0.58", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_System_Com",
     "Win32_UI_WindowsAndMessaging",
 ] }
 

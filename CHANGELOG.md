@@ -1,6 +1,39 @@
 # Changelog
 
 
+## Unreleased
+
+### Added
+
+- **Audio recording.** System sound (WASAPI loopback) and the microphone are
+  captured, mixed with independent gain, and written into the MP4 as an AAC
+  track — pure Rust, nothing to install.
+- **Dawn theme.** A light palette built from the same design language, with
+  night, dawn and "follow Windows" as options.
+- **A real library.** Takes are listed with size and date, each has a scratch
+  thumbnail, and a built-in player (with a scrub bar and volume) plays them in
+  the window instead of sending you to Explorer.
+- **Simple and advanced modes.** Simple keeps the essentials; advanced exposes
+  quality, frame rate, bitrate and gains.
+- Live audio meters while recording, so you can see the take has sound.
+- More settings: JPEG quality, audio bitrate, countdown length, and theme.
+
+### Changed
+
+- The preview is encoded on a timer (about five frames a second at 640px)
+  instead of every tenth capture, which removes the stutter it caused on large
+  displays.
+- The window controls are flush against the top-right corner, in the order
+  Windows uses, with no text beside them.
+
+### Fixed
+
+- **Preview and playback.** The window chrome no longer overlaps content, and
+  the player can actually load a file: the asset protocol is enabled and scoped
+  to video files, and the CSP allows media.
+
+_Nothing yet — add bullets here and the next push to main publishes a release._
+
 ## 0.5.4 — 2026-12-10
 
 ### Changed
@@ -27,12 +60,6 @@
 - A recording can no longer leave a truncated file that looks finished: frames
   are written to a `.partial` file and renamed only when the take ends well.
 - Clicking record twice during the countdown can no longer start two recorders.
-
-_Nothing yet — add bullets here and the next push to main publishes a release._
-
-## Unreleased
-
-_Nothing yet — add bullets here and the next push to main publishes a release._
 
 ## 0.5.3 — 2026-12-10
 
