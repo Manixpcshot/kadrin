@@ -503,6 +503,16 @@ mod tests {
     use super::*;
     use std::io::Cursor;
 
+    /// The `duration` field of the movie header.
+    ///
+    /// mvhd is a full box: size(4) + "mvhd"(4) + version+flags(4) + creation(4)
+    /// + modification(4) + timescale(4) + duration(4).
+    fn movie_duration(bytes: &[u8]) -> u32 {
+        let at = bytes.windows(4).position(|w| w == b"mvhd").unwrap();
+        let start = at + 12 + 12;
+        u32::from_be_bytes(bytes[start..start + 4].try_into().unwrap())
+    }
+
     /// A minimal but structurally valid `avcC` record: version, profile,
     /// compatibility, level, length size, one SPS, one PPS.
     fn test_config() -> Vec<u8> {
@@ -643,12 +653,7 @@ mod tests {
                 writer.push_frame(b"f", true, ticks).unwrap();
             }
             writer.finish().unwrap();
-            let bytes = output.into_inner();
-            let position = bytes.windows(4).position(|w| w == b"mvhd").unwrap();
-            // size(4) + "mvhd"(4) + version/flags(4), then created, modified,
-            // timescale, duration.
-            let at = position + 12 + 12;
-            u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap())
+            movie_duration(&output.into_inner())
         };
         // 30 frames at 1/30 s each is one second, whatever the fps was set to.
         assert_eq!(duration_for(30, 3_000), MOVIE_TIMESCALE, "one second");
