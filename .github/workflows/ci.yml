@@ -52,9 +52,18 @@ jobs:
           Write-Output "CRLF pairs: $crlf"
           Get-Content CHANGELOG.md -TotalCount 6
           Write-Output "--- bump ---"
-          python scripts/bump_version.py --force
+          python scripts/bump_version.py --force *> bump-diagnostics.txt
           Write-Output "exit=$LASTEXITCODE"
-          git --no-pager diff --stat
+          Get-Content bump-diagnostics.txt
+          git --no-pager diff --stat | Out-File -Append bump-diagnostics.txt
+
+      - name: Upload bump diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bump-diagnostics
+          path: bump-diagnostics.txt
+          if-no-files-found: warn
 
       - name: Run Clippy
         run: |
