@@ -66,7 +66,14 @@ impl UpdateConfig {
             .unwrap_or_default()
     }
 
-    pub fn save(&self) -> Result<(), String> {
+    /// Records a version the user does not want to be asked about again.
+    pub fn ignore(tag_name: &str) -> Result<(), String> {
+        let mut config = Self::load();
+        config.ignore_version(tag_name);
+        config.save()
+    }
+
+    fn save(&self) -> Result<(), String> {
         let path = config_path();
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).map_err(|error| error.to_string())?;
@@ -80,30 +87,18 @@ impl UpdateConfig {
     }
 }
 
+/// Progress while a release downloads. The check itself is synchronous (the
+/// UI simply awaits `check_now`), so only the download reports back here.
 #[derive(Debug)]
 pub enum UpdateEvent {
-    CheckFinished(Result<Option<ReleaseInfo>, String>),
-    DownloadProgress {
-        downloaded: u64,
-        total: u64,
-    },
-    DownloadFinished {
-        release: ReleaseInfo,
-        result: Result<PathBuf, String>,
-    },
-}
-
-pub fn spawn_update_check(ignored_version: Option<String>, events: Sender<UpdateEvent>) {
-    thread::spawn(move || {
-        let result = check_latest(ignored_version);
-        let _ = events.send(UpdateEvent::CheckFinished(result));
-    });
+    DownloadProgress { downloaded: u64, total: u64 },
+    DownloadFinished(Result<PathBuf, String>),
 }
 
 pub fn spawn_update_download(release: ReleaseInfo, events: Sender<UpdateEvent>) {
     thread::spawn(move || {
         let result = download_release(&release, events.clone());
-        let _ = events.send(UpdateEvent::DownloadFinished { release, result });
+        let _ = events.send(UpdateEvent::DownloadFinished(result));
     });
 }
 
@@ -149,8 +144,7 @@ pub fn download_and_install(
     let path = loop {
         match receiver.recv() {
             Ok(UpdateEvent::DownloadProgress { downloaded, total }) => progress(downloaded, total),
-            Ok(UpdateEvent::DownloadFinished { result, .. }) => break result?,
-            Ok(UpdateEvent::CheckFinished(_)) => {}
+            Ok(UpdateEvent::DownloadFinished(result)) => break result?,
             Err(_) => return Err("The update download stopped unexpectedly.".to_string()),
         }
     };

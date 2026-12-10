@@ -149,7 +149,8 @@ pub fn start_recording(state: &AppState, app: &AppHandle) -> Result<(), String> 
     }
 
     let monitors = monitors_or_fallback();
-    let index = inner.settings.monitor_index.min(monitors.len() - 1);
+    let last_display = monitors.len().saturating_sub(1);
+    let index = inner.settings.monitor_index.min(last_display);
     let monitor = inner
         .source_override
         .clone()
@@ -424,6 +425,12 @@ pub async fn install_update(app: AppHandle) -> Result<String, String> {
 }
 
 /// The popup's "keep recording" dismissal and window chrome all land here.
+/// "Do not ask me about this version again."
+#[tauri::command]
+pub fn ignore_update(tag: String) -> Result<(), String> {
+    update::UpdateConfig::ignore(&tag)
+}
+
 #[tauri::command]
 pub fn hide_window(app: AppHandle) {
     if let Some(window) = app.get_webview_window("popup") {
@@ -443,4 +450,60 @@ pub fn open_main(app: AppHandle) {
 #[tauri::command]
 pub fn estimate_size(width: u32, height: u32, seconds: u64, fps: u32) -> u64 {
     session::estimated_bytes(width, height, seconds, fps)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_matches_the_reference_padding() {
+        assert_eq!(encode_base64(b""), "");
+        assert_eq!(encode_base64(b"f"), "Zg==");
+        assert_eq!(encode_base64(b"fo"), "Zm8=");
+        assert_eq!(encode_base64(b"foo"), "Zm9v");
+        assert_eq!(encode_base64(b"foob"), "Zm9vYg==");
+        assert_eq!(encode_base64(b"fooba"), "Zm9vYmE=");
+        assert_eq!(encode_base64(b"foobar"), "Zm9vYmFy");
+    }
+
+    #[test]
+    fn base64_survives_bytes_above_ascii() {
+        // 0xFF 0xD8 is a JPEG start-of-image; the encoder must not sign-extend.
+        assert_eq!(encode_base64(&[0xFF, 0xD8, 0xFF]), "/9j/");
+    }
+
+    #[test]
+    fn displays_are_labelled_with_their_index_and_primary_mark() {
+        let monitors = [Monitor::primary(1920, 1080), Monitor::primary(2560, 1440)];
+        let listed = displays(&monitors, Some(0));
+        assert_eq!(listed.len(), 2);
+        assert!(listed[0].primary);
+        assert!(!listed[1].primary);
+        assert!(listed[0].label.contains("۱۹۲۰"), "{}", listed[0].label);
+        assert!(listed[1].label.contains("۲۵۶۰"), "{}", listed[1].label);
+    }
+
+    #[test]
+    fn a_snapshot_of_a_fresh_session_is_idle() {
+        let state = AppState::default();
+        let snapshot = build_snapshot(&state, "1.2.3");
+        assert_eq!(snapshot.state, "idle");
+        assert_eq!(snapshot.version, "1.2.3");
+        assert_eq!(snapshot.frames, 0);
+        assert_eq!(snapshot.elapsed, 0);
+        assert!(snapshot.halo, "the halo is on by default");
+        assert_eq!(snapshot.format, "mp4");
+    }
+
+    #[test]
+    fn a_recording_session_survives_a_snapshot() {
+        let state = AppState::default();
+        {
+            let mut inner = state.inner.lock().expect("fresh state");
+            inner.state = SessionState::Recording;
+        }
+        let snapshot = build_snapshot(&state, "1.0.0");
+        assert_eq!(snapshot.state, "recording");
+    }
 }

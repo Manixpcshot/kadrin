@@ -83,6 +83,7 @@ export const bridge = {
   stop: () => invoke("stop"),
   checkUpdates: () => invoke("check_updates"),
   installUpdate: () => invoke("install_update"),
+  ignoreUpdate: (tag) => invoke("ignore_update", { tag }),
   estimateSize: (width, height, seconds, fps) => invoke("estimate_size", { width, height, seconds, fps }),
   hideWindow: () => invoke("hide_window"),
   event: listen,

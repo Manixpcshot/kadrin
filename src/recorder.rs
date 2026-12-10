@@ -206,7 +206,7 @@ pub fn encode_jpeg(bgra: &[u8], width: usize, height: usize) -> Result<Vec<u8>, 
         return Err("The display reported a zero-sized frame".to_string());
     }
     let mut rgb = vec![0u8; width * height * 3];
-    for (index, pixel) in bgra.chunks_exact(4).enumerate() {
+    for (index, pixel) in bgra.as_chunks::<4>().0.iter().enumerate() {
         let target = index * 3;
         if target + 2 >= rgb.len() {
             break;

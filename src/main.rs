@@ -70,6 +70,7 @@ fn main() {
             app::stop,
             app::check_updates,
             app::install_update,
+            app::ignore_update,
             app::hide_window,
             app::open_main,
             app::estimate_size,

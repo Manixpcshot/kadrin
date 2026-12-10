@@ -227,6 +227,7 @@ function renderUpdate() {
   const action = $('#update-action');
   card.dataset.state = state.update.status;
   action.hidden = true;
+  $('#update-skip').hidden = true;
 
   switch (state.update.status) {
     case "checking":
@@ -239,6 +240,10 @@ function renderUpdate() {
       text.textContent = `نسخهٔ ${toPersian(state.update.tag)} آماده است`;
       action.hidden = false;
       action.textContent = "به‌روزرسانی";
+      $('#update-skip').hidden = false;
+      break;
+    case "ignored":
+      text.textContent = "این نسخه را رد کردی";
       break;
     case "downloading":
       text.textContent = state.update.message || "در حال دانلود…";
@@ -380,6 +385,15 @@ function bindRecordControls() {
   });
 
   $('#update-action')?.addEventListener("click", () => runUpdate());
+
+  $('#update-skip')?.addEventListener("click", async () => {
+    const tag = state.update.tag;
+    if (!tag) return;
+    state.update = { status: "ignored", tag: "", notes: [] };
+    renderUpdate();
+    await bridge.ignoreUpdate(tag).catch(() => {});
+    toast("رد شد", `نسخهٔ ${toPersian(tag)} دیگر پیشنهاد نمی‌شود.`, "info");
+  });
 }
 
 function bindSegmented(selector, onPick) {

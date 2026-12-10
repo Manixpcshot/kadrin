@@ -715,3 +715,24 @@
   letter-spacing: 0.02em;
   white-space: nowrap;
 }
+
+
+.update-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.update-skip {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 9px;
+  color: var(--faint);
+  font-size: 10.5px;
+  transition: color var(--fast) var(--ease), background var(--fast) var(--ease);
+}
+
+.update-skip:hover {
+  color: var(--ink-soft);
+  background: rgba(255, 255, 255, 0.06);
+}

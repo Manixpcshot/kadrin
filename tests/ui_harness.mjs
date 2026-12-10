@@ -64,6 +64,7 @@ function fakeEngine(overrides = {}) {
     listeners,
     settings,
     windowCalls: [],
+    ignored: null,
     async invoke(command, args) {
       calls.push({ command, args });
       switch (command) {
@@ -80,6 +81,9 @@ function fakeEngine(overrides = {}) {
           return { ...settings };
         case "check_updates":
           return { tag: "v0.5.4", name: "Kadrin v0.5.4", notes: "", url: "", assetSize: 10 };
+        case "ignore_update":
+          engine.ignored = args.tag;
+          return null;
         default:
           return null;
       }
@@ -406,6 +410,7 @@ test("an available update offers the install button", async () => {
     await new Promise((resolve) => setTimeout(resolve, 140));
     assert.equal(document.querySelector("#update-card").dataset.state, "available");
     assert.equal(document.querySelector("#update-action").hidden, false);
+    assert.equal(document.querySelector("#update-skip").hidden, false, "the version can be skipped");
     assert.match(document.querySelector("#update-text").textContent, /۰٫۵٫۴/);
   } finally {
     restore();
