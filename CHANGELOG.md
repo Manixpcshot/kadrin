@@ -1,12 +1,7 @@
 # Changelog
 
-## 0.5.6 — 2026-12-10
 
-### Changed
-
-- Maintenance release.
-
-## Unreleased
+## 0.5.7 — 2026-12-10
 
 ### Fixed
 
@@ -26,6 +21,16 @@
   dropped frame no longer makes the video outrun its audio.
 - The preview stays a small JPEG (one image, not a stream), but the video track
   no longer pays for a JPEG per frame.
+
+## Unreleased
+
+_Nothing yet — add bullets here and the next push to main publishes a release._
+
+## 0.5.6 — 2026-12-10
+
+### Changed
+
+- Maintenance release.
 
 ## 0.5.5 — 2026-12-10
 
