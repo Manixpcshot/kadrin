@@ -15,12 +15,6 @@ pub struct AudioPlan {
     pub microphone: bool,
 }
 
-impl AudioPlan {
-    pub fn any(&self) -> bool {
-        self.system || self.microphone
-    }
-}
-
 /// Builds the requested sources. Missing devices degrade to silence with a
 /// message instead of failing the take, because a silent video is still a
 /// useful video and the UI can say what happened.
@@ -46,7 +40,7 @@ pub fn open(plan: &AudioPlan) -> (Vec<Box<dyn AudioSource>>, Vec<String>) {
 
     #[cfg(not(windows))]
     {
-        if plan.any() {
+        if plan.system || plan.microphone {
             warnings.push("Audio capture is only available on Windows.".to_string());
         }
     }

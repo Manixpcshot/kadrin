@@ -214,7 +214,8 @@ mod tests {
             repaired.format, "mp4",
             "MKV cannot carry the audio track yet"
         );
-        assert!(repaired.audio_plan().any());
+        let plan = repaired.audio_plan();
+        assert!(plan.system || plan.microphone, "a source survives");
     }
 
     #[test]
