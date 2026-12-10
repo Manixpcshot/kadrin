@@ -366,7 +366,7 @@
   });
   $("#updateNow").addEventListener("click", () => {
     closeUpdate();
-    toast("Downloading Kadrin v0.5.0 · SHA-256 verified", "ok", 3000);
+    toast("Downloading Kadrin v0.5.3 · SHA-256 verified", "ok", 3000);
   });
   $("#openSettings").addEventListener("click", () => toast(t("Settings drawer · coming with the desktop shell")));
 

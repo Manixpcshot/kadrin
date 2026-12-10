@@ -47,7 +47,9 @@ from pathlib import Path
 CARGO_TOML = Path("Cargo.toml")
 CHANGELOG = Path("CHANGELOG.md")
 MARKER = re.compile(r"<!--\s*release:\s*(major|minor|patch)\s*-->", re.I)
-UNRELEASED = re.compile(r"^##\s+Unreleased\s*$(.*?)(?=^##\s|\Z)", re.M | re.S)
+SECTION = re.compile(
+    r"^##\s+(?P<heading>[^\n]*)\n(?P<body>.*?)(?=^##\s|\Z)", re.M | re.S
+)
 VERSION_LINE = re.compile(r'^version\s*=\s*"([^"]+)"', re.M)
 DEFAULT_BUMP = "patch"
 
@@ -80,9 +82,29 @@ def next_version(version: str, bump: str) -> str:
     return f"{major}.{minor}.{patch + 1}"
 
 
+def top_section(changelog: str) -> tuple[str, str] | None:
+    """Return (heading, body) of the newest section — the one right after the
+    `# Changelog` title.
+
+    Only the top section counts. If a stale `## Unreleased` block ever ends up
+    lower in the file (a bad merge), it must not hijack an unrelated release, so
+    we never search the whole document for it.
+    """
+    match = SECTION.search(changelog)
+    if not match:
+        return None
+    return match.group("heading").strip(), match.group("body")
+
+
+def is_unreleased(heading: str) -> bool:
+    return heading.lstrip("#").strip().lower().startswith("unreleased")
+
+
 def unreleased_body(changelog: str) -> str | None:
-    match = UNRELEASED.search(changelog)
-    return match.group(1) if match else None
+    top = top_section(changelog)
+    if top is None or not is_unreleased(top[0]):
+        return None
+    return top[1]
 
 
 def strip_markers(text: str) -> str:
@@ -166,6 +188,9 @@ def main(argv: list[str]) -> None:
 
     cargo = CARGO_TOML.read_text(encoding="utf-8")
     changelog = CHANGELOG.read_text(encoding="utf-8")
+    changelog, repairs = normalize(changelog)
+    for repair in repairs:
+        print(f"release: changelog repair — {repair}")
     previous = current_version(cargo)
     body = unreleased_body(changelog)
 
@@ -175,6 +200,7 @@ def main(argv: list[str]) -> None:
     changelog_notes = strip_markers(body).strip() if body is not None else ""
     if not has_bullets(body or ""):
         if not force:
+            CHANGELOG.write_text(changelog, encoding="utf-8")
             write_output(released="false")
             print(
                 "release: nothing to release (no changelog bullets under `## Unreleased`)"
@@ -202,30 +228,115 @@ def main(argv: list[str]) -> None:
     CARGO_TOML.write_text(cargo_updated, encoding="utf-8")
 
     # 2. freeze the changelog entry
-    if body is not None and has_bullets(body):
-        cleaned = strip_markers(body).strip()
-        placeholder = "_Nothing yet — add bullets here and the next push to main publishes a release._"
-        section = (
-            f"## {version} — {today}\n\n{cleaned}\n\n"
-            f"## Unreleased\n\n{placeholder}\n"
+    entries = strip_markers(body).strip() if body is not None and has_bullets(body) else ""
+    if entries:
+        CHANGELOG.write_text(
+            freeze_entry(changelog, version, today, entries), encoding="utf-8"
         )
-        changelog_updated = UNRELEASED.sub(section + "\n", changelog, count=1)
     else:
-        entry = f"## {version} — {today}\n\n### Changed\n\n- Maintenance release.\n\n"
-        changelog_updated = CHANGELOG_NEXT(changelog, entry)
-    CHANGELOG.write_text(changelog_updated.rstrip() + "\n", encoding="utf-8")
+        entry = f"## {version} — {today}\n\n### Changed\n\n- Maintenance release.\n"
+        CHANGELOG.write_text(
+            insert_after_title(changelog, entry).rstrip() + "\n", encoding="utf-8"
+        )
 
     print(f"release: {previous} -> {version} ({bump})")
     write_output(released="true", version=version, tag=tag, previous=previous, notes=notes)
 
 
-def CHANGELOG_NEXT(changelog: str, entry: str) -> str:
-    """Insert `entry` right after the `# Changelog` heading."""
-    heading = re.search(r"^#\s+Changelog\s*$", changelog, re.M)
-    if not heading:
-        return entry + "\n" + changelog
-    cut = heading.end()
-    return changelog[:cut] + "\n\n" + entry + changelog[cut:].lstrip("\n")
+PLACEHOLDER = "_Nothing yet — add bullets here and the next push to main publishes a release._"
+TITLE = re.compile(r"^#\s+Changelog\s*$", re.M)
+
+
+def split_title(changelog: str) -> tuple[str, str]:
+    """Split into (title block, rest) so entries always land right under the title."""
+    match = TITLE.search(changelog)
+    if not match:
+        return "# Changelog\n", changelog
+    return changelog[: match.end()], changelog[match.end():]
+
+
+def insert_after_title(changelog: str, entry: str) -> str:
+    title, rest = split_title(changelog)
+    return f"{title.rstrip()}\n\n{entry.rstrip()}\n\n{rest.lstrip()}\n"
+
+
+def freeze_entry(changelog: str, version: str, today: str, entries: str) -> str:
+    """Turn the newest section into `## <version>` and reopen an empty Unreleased.
+
+    Written by hand rather than with one regex substitution: the old approach
+    only replaced a `## Unreleased` block wherever it happened to be, which left
+    duplicate sections and a misplaced Unreleased block after a bad merge.
+    """
+    title, rest = split_title(changelog)
+    top = top_section(rest)
+    current = f"## {version} — {today}\n\n{entries}\n"
+    if top is None:
+        return f"{title}\n\n{current}\n## Unreleased\n\n{PLACEHOLDER}\n"
+    _, body = top
+    _, remainder = split_title_section(rest)
+    return (
+        f"{title}\n\n{current}\n"
+        f"## Unreleased\n\n{PLACEHOLDER}\n\n"
+        f"{remainder.lstrip()}"
+    )
+
+
+def split_title_section(rest: str) -> tuple[str, str]:
+    """Split `rest` into (newest section, everything after it)."""
+    match = SECTION.search(rest)
+    if not match:
+        return "", rest
+    head = rest[: match.start()]
+    return match.group(0), rest[match.end():] or ""
+
+
+def normalize(changelog: str) -> tuple[str, list[str]]:
+    """Sort sections newest-first, drop duplicates/near-duplicates, tidy blanks.
+
+    Returns the rewritten document plus a human readable list of what changed,
+    so a release run can report the repair.
+    """
+    title, rest = split_title(changelog)
+    notes: list[str] = []
+    sections: list[tuple[str, str]] = []
+    seen: dict[str, int] = {}
+    for match in SECTION.finditer(rest):
+        heading = match.group("heading").strip()
+        body = match.group("body").strip()
+        key = heading.split("—")[0].strip().lower()
+        fingerprint = re.sub(r"\s+", " ", body)
+        if key in seen:
+            index = seen[key]
+            previous_body = sections[index][1]
+            if re.sub(r"\s+", " ", previous_body) == fingerprint:
+                notes.append(f"removed duplicate section for {heading}")
+                continue
+            # same version heading, different content: merge the bullets
+            merged = previous_body + "\n\n" + body
+            sections[index] = (sections[index][0], merged)
+            notes.append(f"merged two sections for {heading}")
+            continue
+        seen[key] = len(sections)
+        sections.append((heading, body))
+
+    def sort_key(item: tuple[str, str]) -> tuple[int, tuple[int, ...]]:
+        heading = item[0]
+        if is_unreleased(heading):
+            return (0, ())
+        version = re.match(r"(\d+)\.(\d+)\.(\d+)", heading)
+        if version:
+            return (1, tuple(-int(part) for part in version.groups()))
+        return (2, ())
+
+    ordered = sorted(sections, key=sort_key)
+    if [item[0] for item in ordered] != [item[0] for item in sections]:
+        notes.append("re-sorted sections newest-first")
+
+    blocks = [f"## {heading}\n\n{body}\n" for heading, body in ordered if body]
+    blocks += [f"## {heading}\n" for heading, body in ordered if not body]
+    document = title.rstrip() + "\n\n" + "\n".join(blocks)
+    document = re.sub(r"\n{3,}", "\n\n", document).rstrip() + "\n"
+    return document, notes
 
 
 if __name__ == "__main__":

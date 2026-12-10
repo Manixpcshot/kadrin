@@ -27,7 +27,19 @@
 
 ## Unreleased
 
-_Nothing yet — add bullets here and the next push to main publishes a release._
+### Fixed
+
+- Release notes are no longer lost: the version bump only reads the section at
+  the top of the changelog, so a stale `Unreleased` block left by a merge can
+  never hijack an unrelated release with "Maintenance release" notes.
+- The release script now repairs the changelog as part of every run: duplicate
+  version headings are merged and sections are re-sorted newest-first (v0.5.1
+  and v0.5.2 had drifted out of order).
+
+### Changed
+
+- The web studio shows the real version in its sidebar and update dialog
+  (v0.5.2 → v0.5.3), plus the matching Persian strings.
 
 ## 0.5.0 — 2026-12-09
 
