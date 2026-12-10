@@ -167,9 +167,11 @@ mod tests {
     fn settings_round_trip_through_disk() {
         let dir = std::env::temp_dir().join(format!("kadrin-settings-{}", std::process::id()));
         let path = settings_path(Some(dir.clone()));
-        let mut settings = Settings::default();
-        settings.halo = false;
-        settings.fps = 60;
+        let settings = Settings {
+            halo: false,
+            fps: 60,
+            ..Settings::default()
+        };
         save_to(&path, &settings).expect("settings are written");
         assert_eq!(load_from(&path), settings);
         let _ = std::fs::remove_dir_all(dir);

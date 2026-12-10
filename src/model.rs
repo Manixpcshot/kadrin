@@ -24,16 +24,13 @@ impl Monitor {
         }
     }
 
-    pub fn pixels(&self) -> usize {
-        (self.width.max(0) as usize).saturating_mul(self.height.max(0) as usize)
-    }
-
     pub fn is_usable(&self) -> bool {
         self.width > 0 && self.height > 0
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// Small and copyable: the UI choices travel through a lot of call sites.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DiskFormat {
     Mp4,
     Mkv,

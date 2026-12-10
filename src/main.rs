@@ -48,7 +48,6 @@ fn main() {
             .min_inner_size(940.0, 660.0)
             .decorations(false)
             .transparent(false)
-            .theme(Some(tauri::Theme::Dark))
             .resizable(true)
             .center()
             .focused(true)

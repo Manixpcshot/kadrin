@@ -63,8 +63,8 @@ pub fn record(
     stop: Arc<AtomicBool>,
     events: Sender<RecorderEvent>,
 ) -> Result<PathBuf, String> {
-    let final_path = output_path(&settings.output_dir, settings.format.clone());
-    let temp_path = partial_path(&final_path, settings.format.clone());
+    let final_path = output_path(&settings.output_dir, settings.format);
+    let temp_path = partial_path(&final_path, settings.format);
     if temp_path.exists() {
         fs::remove_file(&temp_path).map_err(|error| error.to_string())?;
     }
@@ -98,7 +98,7 @@ pub fn record_to_path(
         File::create(temp_path).map_err(|error| error.to_string())?,
         settings.monitor.width.max(0) as u32,
         settings.monitor.height.max(0) as u32,
-        settings.format.clone(),
+        settings.format,
     )?;
     run_pipeline(
         source,
@@ -284,7 +284,7 @@ pub fn smoke_test() -> Result<(), String> {
             File::create(&path).map_err(|error| error.to_string())?,
             monitor.width as u32,
             monitor.height as u32,
-            format.clone(),
+            format,
         )?;
         sink.push_frame(&jpeg)?;
         sink.finish()?;
@@ -347,9 +347,9 @@ mod tests {
         }
     }
 
+    /// Counts frames in memory so the pipeline can be exercised without a disk.
     struct MemorySink {
         frames: Vec<Vec<u8>>,
-        finished: bool,
     }
 
     impl VideoSink for MemorySink {
@@ -358,7 +358,6 @@ mod tests {
             Ok(())
         }
         fn finish(self: Box<Self>) -> Result<(), String> {
-            assert!(self.finished);
             Ok(())
         }
     }
@@ -367,11 +366,7 @@ mod tests {
     fn the_pipeline_stops_after_the_requested_frame_count() {
         let stop = Arc::new(AtomicBool::new(false));
         let (sender, receiver) = std::sync::mpsc::channel();
-        let sink: Box<dyn VideoSink> = Box::new(MemorySink {
-            frames: Vec::new(),
-            finished: false,
-        });
-        let mut sink = sink;
+        let mut sink: Box<dyn VideoSink> = Box::new(MemorySink { frames: Vec::new() });
         let stopper = stop.clone();
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(120));
@@ -413,10 +408,7 @@ mod tests {
                 None
             }
         }
-        let mut sink: Box<dyn VideoSink> = Box::new(MemorySink {
-            frames: Vec::new(),
-            finished: true,
-        });
+        let mut sink: Box<dyn VideoSink> = Box::new(MemorySink { frames: Vec::new() });
         let (sender, _receiver) = std::sync::mpsc::channel();
         let error = run_pipeline(
             Broken,

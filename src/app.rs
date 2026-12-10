@@ -129,7 +129,7 @@ pub fn build_snapshot(state: &AppState, version: &str) -> Snapshot {
         frames: inner.frames,
         elapsed,
         halo: inner.settings.halo,
-        format: inner.settings.format.clone(),
+        format: inner.settings.format,
         fps: inner.settings.fps,
         output_dir: output_dir.to_string_lossy().to_string(),
         countdown: inner.settings.countdown,

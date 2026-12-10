@@ -13,6 +13,9 @@ pub fn output_path(directory: &Path, format: DiskFormat) -> PathBuf {
     output_path_at(directory, format, &Local::now())
 }
 
+// `output_path` is the only caller in the app; the `_at` form exists so tests
+// can pin the timestamp.
+
 pub fn output_path_at(directory: &Path, format: DiskFormat, at: &DateTime<Local>) -> PathBuf {
     let stamp = at.format("%Y-%m-%d_%H-%M-%S").to_string();
     directory.join(format!("Kadrin-{stamp}.{}", format.extension()))
