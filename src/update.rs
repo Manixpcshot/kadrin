@@ -417,7 +417,6 @@ mod tests {
     }
 
     #[test]
-    #[test]
     fn the_script_announces_readiness_before_it_waits() {
         let script = install_script(
             Path::new("C:\\Temp\\Kadrin-update-1.2.3.exe"),

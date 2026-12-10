@@ -570,7 +570,7 @@ mod tests {
         // Two bytes is not a real ASC, but the muxer only has to carry them.
         let mut writer =
             Mp4Writer::open(&mut output, 640, 480, test_config(), Some(vec![0x11, 0x90])).unwrap();
-        assert!(writer.has_audio());
+        assert!(writer.audio.is_some(), "an audio track is planned");
         writer.push_frame(b"a-video-frame", true, 3000).unwrap();
         writer.push_audio(b"an-aac-frame").unwrap();
         writer.push_audio(b"another-aac-frame").unwrap();
