@@ -294,13 +294,16 @@ fn coded_dimensions(width: u32, height: u32) -> Result<(u32, u32, f32), String> 
         return Err("The display reported a degenerate size".to_string());
     }
     let pixels = u64::from(width) * u64::from(height);
-    let scale = if pixels > MAX_CODED_PIXELS {
-        (MAX_CODED_PIXELS as f64 / pixels as f64).sqrt() as f32
-    } else {
-        1.0
-    };
-    let width = ((width as f32 * scale) as u32).max(MIN_CODED_WIDTH);
-    let height = ((height as f32 * scale) as u32).max(2);
+    if pixels <= MAX_CODED_PIXELS {
+        // Small enough to code as it is. Padding a narrow display up to the
+        // floor would invent pixels and cost capture time for nothing.
+        return Ok((width & !1, height & !1, 1.0));
+    }
+    let scale = (MAX_CODED_PIXELS as f64 / pixels as f64).sqrt() as f32;
+    // The floor only caps how far a *large* display is shrunk; it never grows
+    // one.
+    let width = ((width as f32 * scale) as u32).clamp(MIN_CODED_WIDTH.min(width), width);
+    let height = ((height as f32 * scale) as u32).clamp(2, height);
     Ok((width & !1, height & !1, scale))
 }
 
@@ -411,7 +414,9 @@ mod tests {
     }
 
     #[test]
-    fn a_narrow_display_is_never_scaled_below_the_floor() {
+    fn a_narrow_display_is_never_scaled_or_padded() {
+        // Below the floor, and below the pixel budget: coded as it is. Growing
+        // it would invent pixels and cost capture time for nothing.
         let (width, height, scale) = coded_dimensions(200, 120).expect("a size");
         assert_eq!((width, height), (200, 120));
         assert_eq!(scale, 1.0);
