@@ -61,7 +61,7 @@ impl Settings {
         if !matches!(self.countdown, 0 | 3 | 5 | 10) {
             self.countdown = 3;
         }
-        if self.format.to_ascii_lowercase() != "mkv" {
+        if !self.format.eq_ignore_ascii_case("mkv") {
             self.format = "mp4".to_string();
         }
         if self.language != "en" {

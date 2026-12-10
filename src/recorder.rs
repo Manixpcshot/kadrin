@@ -328,7 +328,7 @@ mod tests {
         fn grab(&mut self) -> Result<(), String> {
             self.grabs += 1;
             // A moving bright pixel, so encoded frames differ over time.
-            for pixel in self.pixels.chunks_exact_mut(4) {
+            for pixel in self.pixels.as_chunks_mut::<4>().0.iter_mut() {
                 pixel.fill(30);
             }
             let slot = (self.grabs * 7) % (self.width * self.height);
