@@ -645,8 +645,9 @@ mod tests {
             writer.finish().unwrap();
             let bytes = output.into_inner();
             let position = bytes.windows(4).position(|w| w == b"mvhd").unwrap();
-            // mvhd payload: version/flags(4) + created(4) + modified(4) + timescale(4) + duration
-            let at = position + 4 + 12;
+            // size(4) + "mvhd"(4) + version/flags(4), then created, modified,
+            // timescale, duration.
+            let at = position + 12 + 12;
             u32::from_be_bytes(bytes[at..at + 4].try_into().unwrap())
         };
         // 30 frames at 1/30 s each is one second, whatever the fps was set to.

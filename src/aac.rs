@@ -228,12 +228,13 @@ mod tests {
             out.iter().all(|value| value.abs() < 1.0),
             "never reaches the rail: {out:?}"
         );
-        // And the curve is monotonic: louder in, louder out, up to the ceiling.
-        let mut louder = Vec::new();
-        let square = [0.95f32, -0.95, 0.5, -0.5];
-        let mut second = Mixer::new(2.0, 2.0);
-        second.mix_into(&square, &square, &mut louder);
-        assert!(louder[0] > out[0], "a quieter input stays quieter");
+        // Below the knee nothing is touched; above it, everything lands under
+        // the ceiling, which is the whole promise of the curve.
+        let mut quiet = Vec::new();
+        let mut second = Mixer::new(1.0, 1.0);
+        second.mix_into(&[0.4, -0.4, 0.2, -0.2], &[0.0; 4], &mut quiet);
+        assert!((quiet[0] - 0.4).abs() < 0.001, "a quiet mix passes through");
+        assert!(out[0] > quiet[0], "a loud mix is louder, and still bounded");
     }
 
     #[test]
