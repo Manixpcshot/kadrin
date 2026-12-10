@@ -333,9 +333,10 @@ mod wasapi {
         unsafe {
             let store = device.OpenPropertyStore(STGM_READ).ok()?;
             let value = store.GetValue(&PKEY_Device_FriendlyName).ok()?;
-            let wide = value.Anonymous.Anonymous.Anonymous.pwszVal;
-            let text = wide.to_string().ok()?;
-            (!text.is_empty()).then_some(text)
+            // PROPVARIANT renders itself as its string value, which for this
+            // key is exactly the friendly device name.
+            let name = value.to_string();
+            (!name.is_empty()).then_some(name)
         }
     }
 }
