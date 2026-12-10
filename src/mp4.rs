@@ -505,11 +505,12 @@ mod tests {
 
     /// The `duration` field of the movie header.
     ///
-    /// mvhd is a full box: size(4) + "mvhd"(4) + version+flags(4) + creation(4)
-    /// + modification(4) + timescale(4) + duration(4).
+    /// From the "mvhd" type tag: version+flags(4), creation(4), modification(4),
+    /// timescale(4), then duration — twenty bytes along. The size field sits
+    /// before the tag, which is why this is 20 and not 24.
     fn movie_duration(bytes: &[u8]) -> u32 {
         let at = bytes.windows(4).position(|w| w == b"mvhd").unwrap();
-        let start = at + 12 + 12;
+        let start = at + 20;
         u32::from_be_bytes(bytes[start..start + 4].try_into().unwrap())
     }
 
