@@ -134,6 +134,7 @@ fn soft_clip(value: f32) -> f32 {
 }
 
 /// Turns an arbitrary byte count of 16-bit PCM into interleaved f32 samples.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn pcm16_to_f32(bytes: &[u8]) -> Vec<f32> {
     bytes
         .as_chunks::<2>()

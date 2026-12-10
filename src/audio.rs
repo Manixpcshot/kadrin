@@ -3,22 +3,13 @@
 
 /// One source of interleaved stereo f32 samples at 48 kHz.
 pub trait AudioSource: Send {
+    /// Appends everything captured since the last call. Sources that have
+    /// nothing new leave `out` untouched.
     fn read(&mut self, out: &mut Vec<f32>);
-    fn label(&self) -> String;
-}
-
-/// A silent source, used when audio is off and by tests.
-pub struct Silence;
-
-impl AudioSource for Silence {
-    fn read(&mut self, _out: &mut Vec<f32>) {}
-    fn label(&self) -> String {
-        "silence".to_string()
-    }
 }
 
 /// What the UI asked for.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct AudioPlan {
     pub system: bool,
     pub microphone: bool,
@@ -27,15 +18,6 @@ pub struct AudioPlan {
 impl AudioPlan {
     pub fn any(&self) -> bool {
         self.system || self.microphone
-    }
-}
-
-impl Default for AudioPlan {
-    fn default() -> Self {
-        Self {
-            system: false,
-            microphone: false,
-        }
     }
 }
 
@@ -255,9 +237,6 @@ mod wasapi {
                 &self.client,
             );
         }
-        fn label(&self) -> String {
-            "system".to_string()
-        }
     }
 
     impl Microphone {
@@ -284,9 +263,6 @@ mod wasapi {
                 &mut started,
                 &self.client,
             );
-        }
-        fn label(&self) -> String {
-            "microphone".to_string()
         }
     }
 

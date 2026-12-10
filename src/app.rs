@@ -521,7 +521,7 @@ pub fn list_clips(app: tauri::AppHandle, state: State<'_, AppState>) -> Vec<Clip
         .flatten()
         .filter_map(|entry| clip_from(&entry.path()))
         .collect();
-    clips.sort_by(|left, right| right.modified.cmp(&left.modified));
+    clips.sort_by_key(|clip| std::cmp::Reverse(clip.modified));
     clips.truncate(200);
     allow_in_player(&app, &clips);
     clips

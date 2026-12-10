@@ -31,10 +31,6 @@ struct AudioTrack {
 }
 
 impl<W: Write + Seek> Mp4Writer<W> {
-    pub fn create(writer: W, width: u32, height: u32, fps: u32) -> io::Result<Self> {
-        Self::open(writer, width, height, fps, None)
-    }
-
     /// `audio_config` is the AAC `AudioSpecificConfig`; `None` keeps the file
     /// video-only.
     pub fn open(
@@ -474,7 +470,7 @@ mod tests {
     #[test]
     fn writes_extended_mdat_and_moov() {
         let mut output = Cursor::new(Vec::new());
-        let mut writer = Mp4Writer::create(&mut output, 640, 480, 30).unwrap();
+        let mut writer = Mp4Writer::open(&mut output, 640, 480, 30, None).unwrap();
         writer.push_frame(b"first-jpeg-frame").unwrap();
         writer.push_frame(b"second-jpeg-frame").unwrap();
         writer.finish().unwrap();
@@ -505,7 +501,7 @@ mod tests {
     #[test]
     fn rejects_empty_video() {
         let mut output = Cursor::new(Vec::new());
-        let writer = Mp4Writer::create(&mut output, 320, 240, 30).unwrap();
+        let writer = Mp4Writer::open(&mut output, 320, 240, 30, None).unwrap();
         assert!(writer.finish().is_err());
     }
 
@@ -535,7 +531,7 @@ mod tests {
     #[test]
     fn audio_without_an_audio_track_is_a_no_op() {
         let mut output = Cursor::new(Vec::new());
-        let mut writer = Mp4Writer::create(&mut output, 320, 240, 30).unwrap();
+        let mut writer = Mp4Writer::open(&mut output, 320, 240, 30, None).unwrap();
         writer.push_frame(b"frame").unwrap();
         writer.push_audio(b"ignored").unwrap();
         writer.finish().unwrap();
@@ -547,7 +543,7 @@ mod tests {
     fn frame_rate_changes_the_video_duration() {
         let duration_for = |fps: u32| {
             let mut output = Cursor::new(Vec::new());
-            let mut writer = Mp4Writer::create(&mut output, 16, 16, fps).unwrap();
+            let mut writer = Mp4Writer::open(&mut output, 16, 16, fps, None).unwrap();
             for _ in 0..fps {
                 writer.push_frame(b"f").unwrap();
             }
