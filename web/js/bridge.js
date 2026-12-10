@@ -83,8 +83,8 @@
         return () => handlers.get(event).delete(handler);
       },
       checkUpdates: async () => ({
-        tag: "v0.5.0",
-        name: "Kadrin 0.5.0",
+        tag: "v0.5.3",
+        name: "Kadrin 0.5.3",
         url: "https://github.com/Manixpcshot/kadrin/releases",
         body: "• 60 FPS capture with adaptive pacing\n• Region selection and custom canvas\n• Redesigned control deck and scene thumbnails",
       }),
