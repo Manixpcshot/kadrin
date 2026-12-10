@@ -276,6 +276,26 @@
   height: 12px;
   fill: none;
   stroke: currentColor;
+  stroke-width: 1.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.win-btn:hover {
+  background: rgba(160, 174, 255, 0.09);
+  color: var(--ink);
+}
+
+.win-btn:active {
+  background: rgba(160, 174, 255, 0.15);
+}
+
+
+.win-btn svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
   stroke-width: 1.35;
   stroke-linecap: round;
 }
@@ -285,7 +305,8 @@
   color: var(--ink);
 }
 
-.win-close:hover {
+.win-close:hover,
+.win-close:active {
   background: #d33b52;
   color: #fff;
 }
