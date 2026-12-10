@@ -22,6 +22,10 @@ pub struct EncodedFrame {
 
 pub struct AacEncoder {
     inner: Box<dyn oxideav_core::Encoder>,
+    /// Built up front rather than read from the encoder: its `extradata` is
+    /// only filled once the first frame has gone in, and the MP4 header has to
+    /// be written before then.
+    config: Vec<u8>,
 }
 
 impl AacEncoder {
@@ -33,12 +37,13 @@ impl AacEncoder {
         params.channel_layout = Some(ChannelLayout::Stereo);
         params.bit_rate = Some(u64::from(bitrate));
         let inner = make_encoder(&params).map_err(|error| error.to_string())?;
-        Ok(Self { inner })
+        let config = oxideav_aac::asc_writer::aac_lc_asc(SAMPLE_RATE, 2);
+        Ok(Self { inner, config })
     }
 
     /// `AudioSpecificConfig`, the header an MP4 `esds` box needs.
     pub fn config(&self) -> Vec<u8> {
-        self.inner.output_params().extradata.clone()
+        self.config.clone()
     }
 
     /// Encodes interleaved stereo audio. `samples` must be a whole number of
@@ -176,8 +181,8 @@ mod tests {
     fn aac_encoding_produces_a_config_and_frames() {
         let mut encoder = AacEncoder::new(128_000).expect("the encoder starts");
         let config = encoder.config();
-        assert!(!config.is_empty(), "an AudioSpecificConfig is required");
-        assert!(config.len() <= 8, "the config is a short header");
+        // AAC-LC, 48 kHz (index 3), stereo: the two bytes every player expects.
+        assert_eq!(config, vec![0x11, 0x90], "the config is AAC-LC 48k stereo");
 
         // Half a second of a quiet tone.
         let frames = 48_000 / 2;
