@@ -281,7 +281,9 @@ function renderUpdate() {
       text.textContent = "نصب و راه‌اندازی دوباره…";
       break;
     case "error":
-      text.textContent = "بررسی نسخه ممکن نشد";
+      // The command's own error text when there is one: "check failed" and
+      // "saved to your Temp folder, open that file" are very different news.
+      text.textContent = state.update.message || "بررسی نسخه ممکن نشد";
       break;
     default:
       text.textContent = "بررسی نسخه…";
@@ -990,9 +992,10 @@ async function runUpdate() {
   try {
     await bridge.installUpdate();
   } catch (error) {
-    state.update = { ...state.update, status: "error" };
+    const message = String(error?.message ?? error ?? "").trim();
+    state.update = { ...state.update, status: "error", message };
     renderUpdate();
-    toast("به‌روزرسانی نشد", String(error?.message ?? error ?? ""), "bad");
+    toast("به‌روزرسانی نشد", message, "bad");
   }
 }
 
