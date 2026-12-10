@@ -222,7 +222,19 @@ mod tests {
         let loud = [1.0f32, -1.0, 1.0, -1.0];
         let mut out = Vec::new();
         mixer.mix_into(&loud, &loud, &mut out);
-        assert!(out.iter().all(|value| value.abs() < 1.1), "{out:?}");
+        // Both sources at full scale and both gains at 2.0: the sum is 4.0, so
+        // the ceiling is what keeps the sample on the rail.
+        assert!(
+            out.iter().all(|value| value.abs() < 1.0),
+            "never reaches the rail: {out:?}"
+        );
+        // Below the knee nothing is touched; above it, everything lands under
+        // the ceiling, which is the whole promise of the curve.
+        let mut quiet = Vec::new();
+        let mut second = Mixer::new(1.0, 1.0);
+        second.mix_into(&[0.4, -0.4, 0.2, -0.2], &[0.0; 4], &mut quiet);
+        assert!((quiet[0] - 0.4).abs() < 0.001, "a quiet mix passes through");
+        assert!(out[0] > quiet[0], "a loud mix is louder, and still bounded");
     }
 
     #[test]

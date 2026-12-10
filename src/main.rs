@@ -19,6 +19,7 @@ mod session;
 mod settings;
 mod sink;
 mod update;
+mod video;
 
 use tauri::Manager;
 

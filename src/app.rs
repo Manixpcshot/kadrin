@@ -441,7 +441,7 @@ pub async fn check_updates() -> Result<Option<UpdateSummary>, String> {
 #[tauri::command]
 pub async fn install_update(app: AppHandle) -> Result<String, String> {
     let handle = app.clone();
-    let tag = tauri::async_runtime::spawn_blocking(move || {
+    let stage = tauri::async_runtime::spawn_blocking(move || {
         update::download_and_install(move |downloaded, total| {
             let _ = handle.emit(
                 "kadrin://update-progress",
@@ -451,7 +451,29 @@ pub async fn install_update(app: AppHandle) -> Result<String, String> {
     })
     .await
     .map_err(|error| error.to_string())??;
-    let _ = app.emit("kadrin://restarting", ());
+
+    let tag = stage.tag.clone();
+    let ready = stage.ready.clone();
+    let handoff = app.clone();
+    // Wait for the helper, tell the window, then let go of the process. Without
+    // the exit the helper waits for a Kadrin that is still running, which is
+    // why the old updater downloaded and then did nothing visible.
+    tauri::async_runtime::spawn_blocking(move || {
+        let proceeded = update::wait_for_handshake(&ready);
+        if !proceeded {
+            let _ = handoff.emit(
+                "kadrin://warning",
+                "The update helper did not start. Try again, or run Kadrin as administrator."
+                    .to_string(),
+            );
+            return;
+        }
+        let _ = handoff.emit("kadrin://restarting", ());
+        // Give the event a moment to reach the window before the process ends.
+        std::thread::sleep(std::time::Duration::from_millis(600));
+        handoff.exit(0);
+    });
+
     Ok(tag)
 }
 

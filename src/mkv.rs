@@ -5,25 +5,27 @@ const FRAMES_PER_CLUSTER: usize = FPS as usize;
 const CLUSTER_DURATION_MS: u64 = 1_000;
 const DEFAULT_FRAME_DURATION_NS: u64 = 33_333_333;
 
-/// A small streaming Matroska writer for Motion-JPEG video.
+/// A small streaming Matroska writer for H.264 video.
 ///
 /// The Segment uses the EBML unknown-size marker, so frames can be appended
 /// without seeking. Frames are grouped into one-second clusters with known
 /// sizes, which keeps memory bounded and remains valid Matroska.
 pub struct MkvWriter<W: Write> {
     writer: W,
-    pending_frames: Vec<Vec<u8>>,
+    pending_frames: Vec<(Vec<u8>, bool)>,
     total_frames: u64,
     cluster_index: u64,
 }
 
 impl<W: Write> MkvWriter<W> {
-    pub fn create(mut writer: W, width: u32, height: u32) -> io::Result<Self> {
+    /// `config` is the `AVCDecoderConfigurationRecord`; it goes into
+    /// `CodecPrivate`, which is how a Matroska player finds the SPS and PPS.
+    pub fn create(mut writer: W, width: u32, height: u32, config: &[u8]) -> io::Result<Self> {
         writer.write_all(&element(0x1A45DFA3, &ebml_header()))?;
         writer.write_all(&[0x18, 0x53, 0x80, 0x67])?;
         writer.write_all(&[0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF])?;
         writer.write_all(&element(0x1549A966, &info()))?;
-        writer.write_all(&element(0x1654AE6B, &tracks(width, height)))?;
+        writer.write_all(&element(0x1654AE6B, &tracks(width, height, config)))?;
 
         Ok(Self {
             writer,
@@ -33,8 +35,8 @@ impl<W: Write> MkvWriter<W> {
         })
     }
 
-    pub fn push_frame(&mut self, frame: &[u8]) -> io::Result<()> {
-        self.pending_frames.push(frame.to_vec());
+    pub fn push_frame(&mut self, frame: &[u8], keyframe: bool) -> io::Result<()> {
+        self.pending_frames.push((frame.to_vec(), keyframe));
         self.total_frames += 1;
         if self.pending_frames.len() == FRAMES_PER_CLUSTER {
             self.flush_cluster()?;
@@ -61,12 +63,14 @@ impl<W: Write> MkvWriter<W> {
 
         let timecode = self.cluster_index * CLUSTER_DURATION_MS;
         let mut payload = uint_element(0xE7, timecode);
-        for (index, frame) in self.pending_frames.iter().enumerate() {
+        for (index, (frame, keyframe)) in self.pending_frames.iter().enumerate() {
             let relative_timecode = (index as u32 * 1_000 / FPS) as i16;
             let mut block = Vec::with_capacity(4 + frame.len());
             block.push(0x81); // Track number 1 as a one-byte EBML vint.
             block.extend(relative_timecode.to_be_bytes());
-            block.push(0x80); // Keyframe flag; every MJPEG frame is independent.
+            // SimpleBlock flags: bit 7 is the keyframe bit, and H.264 may only
+            // be entered at an IDR picture.
+            block.push(if *keyframe { 0x80 } else { 0x00 });
             block.extend(frame);
             payload.extend(element(0xA3, &block));
         }
@@ -98,7 +102,7 @@ fn info() -> Vec<u8> {
     out
 }
 
-fn tracks(width: u32, height: u32) -> Vec<u8> {
+fn tracks(width: u32, height: u32, config: &[u8]) -> Vec<u8> {
     let video = element(
         0xE0,
         &[
@@ -112,7 +116,10 @@ fn tracks(width: u32, height: u32) -> Vec<u8> {
     track.extend(uint_element(0x73C5, 1)); // TrackUID
     track.extend(uint_element(0x83, 1)); // TrackType: video
     track.extend(uint_element(0x9C, 0)); // FlagLacing
-    track.extend(text_element(0x86, b"V_MJPEG"));
+    track.extend(text_element(0x86, b"V_MPEG4/ISO/AVC"));
+    if !config.is_empty() {
+        track.extend(element(0x63A2, config)); // CodecPrivate: the avcC record
+    }
     track.extend(uint_element(0x23E383, DEFAULT_FRAME_DURATION_NS));
     track.extend(video);
     element(0xAE, &track)
@@ -160,24 +167,30 @@ mod tests {
     #[test]
     fn writes_matroska_header_track_and_cluster() {
         let mut output = Cursor::new(Vec::new());
-        let mut writer = MkvWriter::create(&mut output, 640, 480).unwrap();
-        writer.push_frame(b"first-jpeg-frame").unwrap();
-        writer.push_frame(b"second-jpeg-frame").unwrap();
+        let mut writer = MkvWriter::create(&mut output, 640, 480, b"avcC-record").unwrap();
+        writer.push_frame(b"first-h264-frame", true).unwrap();
+        writer.push_frame(b"second-h264-frame", false).unwrap();
         writer.finish().unwrap();
 
         let bytes = output.into_inner();
         assert_eq!(&bytes[0..4], &[0x1A, 0x45, 0xDF, 0xA3]);
         assert!(bytes.windows(8).any(|window| window == b"matroska"));
         assert!(bytes
-            .windows(b"V_MJPEG".len())
-            .any(|window| window == b"V_MJPEG"));
+            .windows(b"V_MPEG4/ISO/AVC".len())
+            .any(|window| window == b"V_MPEG4/ISO/AVC"));
+        assert!(
+            bytes
+                .windows(b"avcC-record".len())
+                .any(|window| window == b"avcC-record"),
+            "the decoder config travels in CodecPrivate"
+        );
         assert!(bytes
             .windows(4)
             .any(|window| window == [0x1F, 0x43, 0xB6, 0x75]));
         assert_eq!(
             bytes
-                .windows(b"first-jpeg-frame".len())
-                .filter(|window| *window == b"first-jpeg-frame")
+                .windows(b"first-h264-frame".len())
+                .filter(|window| *window == b"first-h264-frame")
                 .count(),
             1
         );
@@ -195,7 +208,7 @@ mod tests {
     #[test]
     fn rejects_empty_video() {
         let mut output = Cursor::new(Vec::new());
-        let writer = MkvWriter::create(&mut output, 320, 240).unwrap();
+        let writer = MkvWriter::create(&mut output, 320, 240, b"cfg").unwrap();
         assert!(writer.finish().is_err());
     }
 }

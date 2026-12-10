@@ -8,7 +8,24 @@
 
 ## Unreleased
 
-_Nothing yet — add bullets here and the next push to main publishes a release._
+### Fixed
+
+- **The format bug.** Recordings could not play: JPEG frames were muxed into an
+  MP4, which Windows Media Player, Chrome and the in-app player all refuse. The
+  video track is now real H.264 (`avc1` + `avcC`, per-sample durations, a
+  keyframe table for seeking), in MP4 and in MKV alike.
+- **Auto-update did nothing.** The helper script waited for Kadrin to quit, and
+  Kadrin never quit. The helper now announces that it is ready, the app waits
+  for that handshake, shows "restarting" and exits, and the swap retries while
+  Windows releases the old executable.
+
+### Changed
+
+- **Much less lag.** The video path is Baseline/CAVLC H.264 at the fastest
+  search effort, and every sample carries the time it really covered, so a
+  dropped frame no longer makes the video outrun its audio.
+- The preview stays a small JPEG (one image, not a stream), but the video track
+  no longer pays for a JPEG per frame.
 
 ## 0.5.5 — 2026-12-10
 
