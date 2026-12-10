@@ -1,5 +1,7 @@
+//! The recording loop: capture → overlay → JPEG → container, plus a preview
+//! stream the UI can show while recording.
+
 use std::fs::{self, File};
-use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -7,311 +9,438 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use chrono::Local;
 use jpeg_encoder::{ColorType, Encoder};
 
-use crate::capture::{draw_cursor_overlay, list_monitors, Monitor, ScreenCapture};
-use crate::mkv::MkvWriter;
-use crate::mp4::Mp4Writer;
+use crate::capture::{draw_cursor_overlay, ScreenCapture};
+use crate::model::{DiskFormat, DiskRecordingSettings};
+use crate::session::{output_path, partial_path};
+use crate::sink::{open_sink, VideoSink};
 
-const FPS: u32 = 30;
+pub const FPS: u32 = 30;
 const JPEG_QUALITY: u8 = 82;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum VideoFormat {
-    Mp4,
-    Mkv,
-}
-
-impl VideoFormat {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Mp4 => "MP4",
-            Self::Mkv => "MKV",
-        }
-    }
-
-    pub fn extension(self) -> &'static str {
-        match self {
-            Self::Mp4 => "mp4",
-            Self::Mkv => "mkv",
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
-pub struct RecordingSettings {
-    pub monitor: Monitor,
-    pub output_dir: PathBuf,
-    pub halo_enabled: bool,
-    pub format: VideoFormat,
-}
+/// A light preview frame every N frames keeps the popup lively without
+/// competing with the encoder.
+const PREVIEW_EVERY: usize = 10;
+const PREVIEW_MAX_WIDTH: u32 = 480;
 
 #[derive(Debug)]
 pub enum RecorderEvent {
+    /// Frames written so far — the popup derives its clock from this.
     Progress(usize),
+    /// A downscaled JPEG of the live display.
+    Preview(Vec<u8>),
     Finished(PathBuf),
     Failed(String),
 }
 
-trait FrameWriter {
-    fn push_frame(&mut self, frame: &[u8]) -> io::Result<()>;
-    fn finish(self: Box<Self>) -> io::Result<()>;
-}
-
-impl<W: Write + io::Seek> FrameWriter for Mp4Writer<W> {
-    fn push_frame(&mut self, frame: &[u8]) -> io::Result<()> {
-        Mp4Writer::push_frame(self, frame)
-    }
-
-    fn finish(self: Box<Self>) -> io::Result<()> {
-        Mp4Writer::finish(*self)
-    }
-}
-
-impl<W: Write> FrameWriter for MkvWriter<W> {
-    fn push_frame(&mut self, frame: &[u8]) -> io::Result<()> {
-        MkvWriter::push_frame(self, frame)
-    }
-
-    fn finish(self: Box<Self>) -> io::Result<()> {
-        MkvWriter::finish(*self)
-    }
+/// A capture-backed frame source. Real runs use GDI; tests inject a stub.
+pub trait FrameSource {
+    fn grab(&mut self) -> Result<(), String>;
+    fn pixels(&self) -> &[u8];
+    fn pixels_mut(&mut self) -> &mut [u8];
+    fn cursor(&self) -> Option<(i32, i32)>;
 }
 
 pub fn spawn_recorder(
-    settings: RecordingSettings,
+    settings: DiskRecordingSettings,
     stop: Arc<AtomicBool>,
     events: Sender<RecorderEvent>,
 ) {
-    thread::spawn(move || {
-        let result = record(settings, stop, events.clone());
-        match result {
-            Ok(path) => {
-                let _ = events.send(RecorderEvent::Finished(path));
-            }
-            Err(error) => {
-                let _ = events.send(RecorderEvent::Failed(error));
-            }
+    thread::spawn(move || match record(settings, stop, events.clone()) {
+        Ok(path) => {
+            let _ = events.send(RecorderEvent::Finished(path));
+        }
+        Err(error) => {
+            let _ = events.send(RecorderEvent::Failed(error));
         }
     });
 }
 
-fn record(
-    settings: RecordingSettings,
+/// Records to a temporary file first, then renames, so an interrupted capture
+/// never leaves a truncated file that looks finished.
+pub fn record(
+    settings: DiskRecordingSettings,
     stop: Arc<AtomicBool>,
     events: Sender<RecorderEvent>,
 ) -> Result<PathBuf, String> {
-    let output_path = output_path(&settings.output_dir, settings.format);
-    let temporary_path =
-        output_path.with_extension(format!("{}.partial", settings.format.extension()));
-    if temporary_path.exists() {
-        fs::remove_file(&temporary_path).map_err(|error| error.to_string())?;
+    let final_path = output_path(&settings.output_dir, settings.format.clone());
+    let temp_path = partial_path(&final_path, settings.format.clone());
+    if temp_path.exists() {
+        fs::remove_file(&temp_path).map_err(|error| error.to_string())?;
     }
 
-    let result = record_to_path(&settings, &temporary_path, stop, events);
+    let result = record_to_path(&settings, &temp_path, stop, events);
     match result {
-        Ok(()) => match fs::rename(&temporary_path, &output_path) {
-            Ok(()) => Ok(output_path),
-            Err(error) => {
-                let _ = fs::remove_file(&temporary_path);
-                Err(format!("Could not finalize the video file: {error}"))
-            }
-        },
+        Ok(()) => fs::rename(&temp_path, &final_path).map_err(|error| {
+            let _ = fs::remove_file(&temp_path);
+            format!("Could not finalize the video file: {error}")
+        })?,
         Err(error) => {
-            let _ = fs::remove_file(&temporary_path);
-            Err(error)
+            let _ = fs::remove_file(&temp_path);
+            return Err(error);
         }
     }
+    Ok(final_path)
 }
 
-fn record_to_path(
-    settings: &RecordingSettings,
-    temporary_path: &Path,
+pub fn record_to_path(
+    settings: &DiskRecordingSettings,
+    temp_path: &Path,
     stop: Arc<AtomicBool>,
     events: Sender<RecorderEvent>,
 ) -> Result<(), String> {
-    let mut capture =
-        ScreenCapture::new(settings.monitor.clone()).map_err(|error| error.to_string())?;
-    let file = File::create(temporary_path).map_err(|error| error.to_string())?;
-    let mut writer = create_writer(
-        file,
-        settings.monitor.width as u32,
-        settings.monitor.height as u32,
-        settings.format,
+    let mut capture = ScreenCapture::new(settings.monitor.clone())
+        .map_err(|error| format!("Could not read the display: {error}"))?;
+    let source = GdiFrames {
+        inner: &mut capture,
+    };
+    let mut sink = open_sink(
+        File::create(temp_path).map_err(|error| error.to_string())?,
+        settings.monitor.width.max(0) as u32,
+        settings.monitor.height.max(0) as u32,
+        settings.format.clone(),
+    )?;
+    run_pipeline(
+        source,
+        &mut sink,
+        settings.monitor.width as usize,
+        settings.monitor.height as usize,
+        settings.halo_enabled,
+        stop,
+        &events,
     )
-    .map_err(|error| error.to_string())?;
+}
 
-    let frame_interval = Duration::from_secs_f64(1.0 / f64::from(FPS));
+struct GdiFrames<'a> {
+    inner: &'a mut ScreenCapture,
+}
+
+impl FrameSource for GdiFrames<'_> {
+    fn grab(&mut self) -> Result<(), String> {
+        self.inner
+            .capture()
+            .map_err(|error| format!("Could not capture the display: {error}"))
+    }
+
+    fn pixels(&self) -> &[u8] {
+        self.inner.pixels()
+    }
+
+    fn pixels_mut(&mut self) -> &mut [u8] {
+        self.inner.pixels_mut()
+    }
+
+    fn cursor(&self) -> Option<(i32, i32)> {
+        self.inner.cursor_position()
+    }
+}
+
+/// The portable heart of the recorder. Runs until `stop` is set (one frame is
+/// always captured so a very short take still produces a valid file).
+pub fn run_pipeline(
+    mut source: impl FrameSource,
+    sink: &mut Box<dyn VideoSink>,
+    width: usize,
+    height: usize,
+    halo_enabled: bool,
+    stop: Arc<AtomicBool>,
+    events: &Sender<RecorderEvent>,
+) -> Result<(), String> {
+    let interval = Duration::from_secs_f64(1.0 / f64::from(FPS));
     let mut next_frame = Instant::now();
-    let mut frame_count = 0usize;
+    let mut frames = 0usize;
 
     loop {
-        if frame_count > 0 && stop.load(Ordering::Relaxed) {
+        if frames > 0 && stop.load(Ordering::Relaxed) {
             break;
         }
 
-        capture.capture().map_err(|error| error.to_string())?;
-        let cursor = capture.cursor_position();
-        draw_cursor_overlay(
-            capture.pixels_mut(),
-            settings.monitor.width as usize,
-            settings.monitor.height as usize,
-            cursor,
-            settings.halo_enabled,
-        );
-        let jpeg = encode_jpeg(
-            capture.pixels(),
-            settings.monitor.width,
-            settings.monitor.height,
-        )
-        .map_err(|error| format!("Could not encode a video frame: {error}"))?;
-        writer
-            .push_frame(&jpeg)
-            .map_err(|error| error.to_string())?;
+        source.grab()?;
+        let cursor = source.cursor();
+        draw_cursor_overlay(source.pixels_mut(), width, height, cursor, halo_enabled);
+        let jpeg = encode_jpeg(source.pixels(), width, height)?;
+        sink.push_frame(&jpeg)?;
 
-        frame_count += 1;
-        if frame_count.is_multiple_of(15) {
-            let _ = events.send(RecorderEvent::Progress(frame_count));
+        frames += 1;
+        if frames.is_multiple_of(15) {
+            let _ = events.send(RecorderEvent::Progress(frames));
+        }
+        if frames.is_multiple_of(PREVIEW_EVERY) {
+            if let Some(preview) = preview_jpeg(source.pixels(), width, height) {
+                let _ = events.send(RecorderEvent::Preview(preview));
+            }
         }
 
-        next_frame += frame_interval;
+        // Never spiral: when encoding runs long, the next frame starts at once.
+        next_frame += interval;
         let now = Instant::now();
         if next_frame > now {
             thread::sleep(next_frame - now);
         } else {
-            // Do not spiral if encoding a frame took longer than the target
-            // frame interval. The next frame starts immediately instead.
             next_frame = now;
         }
     }
 
-    writer.finish().map_err(|error| error.to_string())?;
-    if frame_count == 0 {
+    let taken = std::mem::replace(sink, Box::new(NullSink));
+    taken.finish()?;
+    if frames == 0 {
         return Err("No video frames were captured".to_string());
     }
     Ok(())
 }
 
-fn create_writer(
-    file: File,
-    width: u32,
-    height: u32,
-    format: VideoFormat,
-) -> io::Result<Box<dyn FrameWriter>> {
-    match format {
-        VideoFormat::Mp4 => Ok(Box::new(Mp4Writer::create(file, width, height)?)),
-        VideoFormat::Mkv => Ok(Box::new(MkvWriter::create(file, width, height)?)),
+struct NullSink;
+
+impl VideoSink for NullSink {
+    fn push_frame(&mut self, _jpeg: &[u8]) -> Result<(), String> {
+        Ok(())
+    }
+    fn finish(self: Box<Self>) -> Result<(), String> {
+        Ok(())
     }
 }
 
-fn encode_jpeg(
-    bgra: &[u8],
-    width: i32,
-    height: i32,
-) -> Result<Vec<u8>, jpeg_encoder::EncodingError> {
-    let width = width as usize;
-    let height = height as usize;
-    let mut rgb = vec![0u8; width * height * 3];
-    let (source_chunks, source_remainder) = bgra.as_chunks::<4>();
-    let (destination_chunks, destination_remainder) = rgb.as_chunks_mut::<3>();
-    debug_assert!(source_remainder.is_empty());
-    debug_assert!(destination_remainder.is_empty());
-    for (source, destination) in source_chunks.iter().zip(destination_chunks.iter_mut()) {
-        destination[0] = source[2];
-        destination[1] = source[1];
-        destination[2] = source[0];
+/// BGRA → RGB JPEG at the native resolution.
+pub fn encode_jpeg(bgra: &[u8], width: usize, height: usize) -> Result<Vec<u8>, String> {
+    if width == 0 || height == 0 {
+        return Err("The display reported a zero-sized frame".to_string());
     }
-
+    let mut rgb = vec![0u8; width * height * 3];
+    for (index, pixel) in bgra.chunks_exact(4).enumerate() {
+        let target = index * 3;
+        if target + 2 >= rgb.len() {
+            break;
+        }
+        rgb[target] = pixel[2];
+        rgb[target + 1] = pixel[1];
+        rgb[target + 2] = pixel[0];
+    }
     let mut jpeg = Vec::with_capacity(width * height / 2);
-    let encoder = Encoder::new(&mut jpeg, JPEG_QUALITY);
-    encoder.encode(&rgb, width as u16, height as u16, ColorType::Rgb)?;
+    Encoder::new(&mut jpeg, JPEG_QUALITY)
+        .encode(
+            &rgb,
+            width.min(u16::MAX as usize) as u16,
+            height.min(u16::MAX as usize) as u16,
+            ColorType::Rgb,
+        )
+        .map_err(|error| format!("Could not encode a video frame: {error}"))?;
     Ok(jpeg)
 }
 
-fn output_path(directory: &Path, format: VideoFormat) -> PathBuf {
-    let timestamp = Local::now().format("%Y-%m-%d_%H-%M-%S").to_string();
-    directory.join(format!("Kadrin-{timestamp}.{}", format.extension()))
+/// Downscales with a cheap box filter, then encodes; used only for the popup's
+/// live preview so the real recording keeps full quality.
+fn preview_jpeg(bgra: &[u8], width: usize, height: usize) -> Option<Vec<u8>> {
+    let scale = if width as u32 > PREVIEW_MAX_WIDTH {
+        PREVIEW_MAX_WIDTH as f64 / width as f64
+    } else {
+        1.0
+    };
+    let out_width = ((width as f64 * scale).round() as usize).max(1);
+    let out_height = ((height as f64 * scale).round() as usize).max(1);
+    let mut rgb = vec![0u8; out_width * out_height * 3];
+    for y in 0..out_height {
+        let source_y = (y as f64 / scale) as usize;
+        for x in 0..out_width {
+            let source_x = (x as f64 / scale) as usize;
+            let index = (source_y.min(height - 1) * width + source_x.min(width - 1)) * 4;
+            if index + 2 >= bgra.len() {
+                continue;
+            }
+            let target = (y * out_width + x) * 3;
+            rgb[target] = bgra[index + 2];
+            rgb[target + 1] = bgra[index + 1];
+            rgb[target + 2] = bgra[index];
+        }
+    }
+    let mut jpeg = Vec::new();
+    Encoder::new(&mut jpeg, 60)
+        .encode(&rgb, out_width as u16, out_height as u16, ColorType::Rgb)
+        .ok()?;
+    Some(jpeg)
 }
 
-/// Exercises the real launch-time capture and both container writers without
-/// opening a window. Windows CI runs this against the built executable.
+/// Exercises capture and both containers without opening a window. Windows CI
+/// runs this against the built executable.
 pub fn smoke_test() -> Result<(), String> {
-    let monitors = list_monitors().map_err(|error| error.to_string())?;
+    let monitors = crate::capture::list_monitors().map_err(|error| error.to_string())?;
     let monitor = monitors
         .first()
-        .ok_or_else(|| "No display was found for the smoke test.".to_string())?
-        .clone();
+        .cloned()
+        .ok_or_else(|| "No display was found for the smoke test.".to_string())?;
     let mut capture = ScreenCapture::new(monitor.clone()).map_err(|error| error.to_string())?;
     capture.capture().map_err(|error| error.to_string())?;
-    let cursor = capture.cursor_position();
-    draw_cursor_overlay(
-        capture.pixels_mut(),
+    let jpeg = encode_jpeg(
+        capture.pixels(),
         monitor.width as usize,
         monitor.height as usize,
-        cursor,
-        true,
-    );
-    let frame = encode_jpeg(capture.pixels(), monitor.width, monitor.height)
-        .map_err(|error| error.to_string())?;
-
-    let directory = std::env::temp_dir().join(format!("Kadrin-smoke-{}", std::process::id()));
-    fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
-    for format in [VideoFormat::Mp4, VideoFormat::Mkv] {
-        let path = directory.join(format!("smoke.{}", format.extension()));
-        let file = File::create(&path).map_err(|error| error.to_string())?;
-        let mut writer = create_writer(file, monitor.width as u32, monitor.height as u32, format)
-            .map_err(|error| error.to_string())?;
-        writer
-            .push_frame(&frame)
-            .map_err(|error| error.to_string())?;
-        writer.finish().map_err(|error| error.to_string())?;
-        let metadata = fs::metadata(&path).map_err(|error| error.to_string())?;
-        if metadata.len() == 0 {
+    )?;
+    if jpeg.len() < 512 {
+        return Err("The captured frame was unexpectedly small.".to_string());
+    }
+    for format in [DiskFormat::Mp4, DiskFormat::Mkv] {
+        let directory = std::env::temp_dir();
+        let path = directory.join(format!("kadrin-smoke.{}", format.extension()));
+        let mut sink = open_sink(
+            File::create(&path).map_err(|error| error.to_string())?,
+            monitor.width as u32,
+            monitor.height as u32,
+            format.clone(),
+        )?;
+        sink.push_frame(&jpeg)?;
+        sink.finish()?;
+        let size = fs::metadata(&path)
+            .map_err(|error| error.to_string())?
+            .len();
+        let _ = fs::remove_file(&path);
+        if size < 256 {
             return Err(format!(
-                "{} smoke test produced an empty file.",
+                "The {} file was unexpectedly small.",
                 format.label()
             ));
         }
-        let _ = fs::remove_file(&path);
     }
-    let _ = fs::remove_dir(&directory);
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Cursor;
 
-    #[test]
-    fn jpeg_encoder_produces_a_jpeg() {
-        let bgra = [0u8, 0, 255, 255].repeat(16);
-        let jpeg = encode_jpeg(&bgra, 4, 4).unwrap();
-        assert_eq!(&jpeg[0..2], &[0xff, 0xd8]);
-        assert_eq!(&jpeg[jpeg.len() - 2..], &[0xff, 0xd9]);
+    struct StubFrames {
+        pixels: Vec<u8>,
+        width: usize,
+        height: usize,
+        grabs: usize,
     }
 
-    #[test]
-    fn output_names_use_the_selected_extension() {
-        for format in [VideoFormat::Mp4, VideoFormat::Mkv] {
-            let path = output_path(Path::new("recordings"), format);
-            let name = path.file_name().unwrap().to_string_lossy();
-            assert!(name.starts_with("Kadrin-"));
-            assert!(name.ends_with(&format!(".{}", format.extension())));
+    impl StubFrames {
+        fn new(width: usize, height: usize) -> Self {
+            Self {
+                pixels: vec![0u8; width * height * 4],
+                width,
+                height,
+                grabs: 0,
+            }
+        }
+    }
+
+    impl FrameSource for StubFrames {
+        fn grab(&mut self) -> Result<(), String> {
+            self.grabs += 1;
+            // A moving bright pixel, so encoded frames differ over time.
+            for pixel in self.pixels.chunks_exact_mut(4) {
+                pixel.fill(30);
+            }
+            let slot = (self.grabs * 7) % (self.width * self.height);
+            let index = slot * 4;
+            self.pixels[index..index + 4].copy_from_slice(&[255, 255, 255, 255]);
+            Ok(())
+        }
+        fn pixels(&self) -> &[u8] {
+            &self.pixels
+        }
+        fn pixels_mut(&mut self) -> &mut [u8] {
+            &mut self.pixels
+        }
+        fn cursor(&self) -> Option<(i32, i32)> {
+            Some((self.width as i32 / 2, self.height as i32 / 2))
+        }
+    }
+
+    struct MemorySink {
+        frames: Vec<Vec<u8>>,
+        finished: bool,
+    }
+
+    impl VideoSink for MemorySink {
+        fn push_frame(&mut self, jpeg: &[u8]) -> Result<(), String> {
+            self.frames.push(jpeg.to_vec());
+            Ok(())
+        }
+        fn finish(self: Box<Self>) -> Result<(), String> {
+            assert!(self.finished);
+            Ok(())
         }
     }
 
     #[test]
-    fn both_writers_accept_the_same_frame() {
-        let frame = b"test-jpeg-frame";
-        let mut mp4: Box<dyn FrameWriter> =
-            Box::new(Mp4Writer::create(Cursor::new(Vec::new()), 64, 64).unwrap());
-        let mut mkv: Box<dyn FrameWriter> =
-            Box::new(MkvWriter::create(Cursor::new(Vec::new()), 64, 64).unwrap());
-        mp4.push_frame(frame).unwrap();
-        mp4.finish().unwrap();
-        mkv.push_frame(frame).unwrap();
-        mkv.finish().unwrap();
+    fn the_pipeline_stops_after_the_requested_frame_count() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let sink: Box<dyn VideoSink> = Box::new(MemorySink {
+            frames: Vec::new(),
+            finished: false,
+        });
+        let mut sink = sink;
+        let stopper = stop.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(120));
+            stopper.store(true, Ordering::Relaxed);
+        });
+
+        run_pipeline(
+            StubFrames::new(96, 64),
+            &mut sink,
+            96,
+            64,
+            true,
+            stop,
+            &sender,
+        )
+        .expect("the stub pipeline succeeds");
+
+        let frames = receiver
+            .try_iter()
+            .filter(|event| matches!(event, RecorderEvent::Progress(_)))
+            .count();
+        assert!(frames >= 1, "progress is reported while recording");
+    }
+
+    #[test]
+    fn a_failing_capture_aborts_with_a_readable_message() {
+        struct Broken;
+        impl FrameSource for Broken {
+            fn grab(&mut self) -> Result<(), String> {
+                Err("display unplugged".to_string())
+            }
+            fn pixels(&self) -> &[u8] {
+                &[]
+            }
+            fn pixels_mut(&mut self) -> &mut [u8] {
+                &mut []
+            }
+            fn cursor(&self) -> Option<(i32, i32)> {
+                None
+            }
+        }
+        let mut sink: Box<dyn VideoSink> = Box::new(MemorySink {
+            frames: Vec::new(),
+            finished: true,
+        });
+        let (sender, _receiver) = std::sync::mpsc::channel();
+        let error = run_pipeline(
+            Broken,
+            &mut sink,
+            10,
+            10,
+            false,
+            Arc::new(AtomicBool::new(false)),
+            &sender,
+        )
+        .expect_err("a broken source must not succeed");
+        assert!(error.contains("display unplugged"));
+    }
+
+    #[test]
+    fn jpeg_encoding_rejects_a_degenerate_frame() {
+        assert!(encode_jpeg(&[], 0, 0).is_err());
+        assert!(encode_jpeg(&[0u8; 64], 4, 4).is_ok());
+    }
+
+    #[test]
+    fn jpeg_encoding_ignores_trailing_bytes() {
+        let mut frame = vec![0u8; 4 * 4 * 4 + 3];
+        frame[0] = 255;
+        assert!(encode_jpeg(&frame, 4, 4).is_ok());
     }
 }

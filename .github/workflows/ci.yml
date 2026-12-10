@@ -7,9 +7,8 @@ on:
   workflow_dispatch:
 
 # CI validates pull requests; publishing is handled by release.yml on main.
-# `contents: write` is still required by the rustfmt auto-commit step below.
 permissions:
-  contents: write
+  contents: read
   issues: write
 
 concurrency:
@@ -17,7 +16,49 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  interface:
+    name: Interface
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      # The interface is plain modules with no build step, so a syntax error is
+      # the only way it can fail to load. Catch it before the WebView does.
+      - name: Check every script parses
+        run: |
+          for file in frontend/js/*.js; do
+            node --check "$file"
+          done
+          echo "all frontend modules parse"
+
+      # A Tauri window with a bad config is a white window at runtime, which no
+      # Rust test would catch.
+      - name: Validate tauri.conf.json
+        run: |
+          node -e "JSON.parse(require('fs').readFileSync('tauri.conf.json','utf8'));console.log('tauri.conf.json is valid JSON')"
+          node -e "JSON.parse(require('fs').readFileSync('capabilities/default.json','utf8'));console.log('capabilities are valid JSON')"
+
+      - name: Check the shell is Persian and right-to-left
+        run: |
+          grep -q 'dir="rtl"' frontend/index.html
+          grep -q 'lang="fa"' frontend/index.html
+          echo "RTL/Persian shell confirmed"
+
+      - name: Run interface tests
+        run: |
+          npm install --no-audit --no-fund --no-save jsdom
+          node --test tests/ui_harness.mjs
+
   build:
+    name: Windows build
     runs-on: windows-latest
     steps:
       - name: Check out repository
@@ -27,6 +68,13 @@ jobs:
 
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Restore the build cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: kadrin-${{ runner.os }}-${{ hashFiles('Cargo.toml', 'Cargo.lock') }}
 
       - name: Apply Rust formatting
         run: cargo fmt --all
@@ -35,7 +83,7 @@ jobs:
       # with other workflows and can be rejected by branch rules.
       - name: Verify formatting
         run: |
-          git diff --exit-code -- src Cargo.toml
+          git diff --exit-code -- src build.rs Cargo.toml
           if ($LASTEXITCODE -ne 0) {
             Write-Output "Rust sources are not rustfmt-clean. Run: cargo fmt --all"
             exit 1
@@ -63,9 +111,11 @@ jobs:
           exit $code
 
       - name: Verify executable
-        run: Test-Path target/release/Kadrin.exe
+        run: |
+          Test-Path target/release/Kadrin.exe
+          (Get-Item target/release/Kadrin.exe).Length
 
-      - name: Smoke test executable
+      - name: Smoke test the recorder engine
         run: |
           & target/release/Kadrin.exe --smoke-test *> smoke.log
           $code = $LASTEXITCODE

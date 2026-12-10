@@ -1,6 +1,33 @@
 # Changelog
 
 
+## Unreleased
+
+### Changed
+
+- **Kadrin is rebuilt from zero on a WebView.** The interface is now a Persian,
+  right-to-left page drawn by the WebView inside a real Tauri v2 window: the
+  dawn-over-indigo palette, drifting light, a glass sidebar, a live preview of
+  the display and a frameless titlebar with its own window controls. The old
+  egui screen and the separate `web/` prototype are gone.
+- The recorder engine is unchanged in behaviour but now sits behind a clean
+  seam: capture, halo maths, frame pipeline, container writers, settings and the
+  self-updater are separate modules, and the frame pipeline is tested against a
+  stub source instead of a real screen.
+- Recording shows a live, coarse preview of the display while it runs, so the
+  window is useful during a take instead of only before it.
+- Settings (output folder, halo, container, frame rate, countdown, last display)
+  persist across launches in `settings.json`.
+- Every interface module is covered by `tests/ui_harness.mjs`, which drives the
+  real scripts against a small DOM and a fake engine; CI and the release job run
+  it before building.
+
+### Fixed
+
+- A recording can no longer leave a truncated file that looks finished: frames
+  are written to a `.partial` file and renamed only when the take ends well.
+- Clicking record twice during the countdown can no longer start two recorders.
+
 ## 0.5.3 — 2026-12-10
 
 ### Fixed

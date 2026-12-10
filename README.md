@@ -1,17 +1,21 @@
-# Kadrin
+# Kadrin — کادرین
 
-![Kadrin Studio — فارسی](web/docs/studio-fa.png)
+**کادرین** یک ضبط‌کنندهٔ صفحهٔ سبک برای ویندوز است: صفحه را با یک هالهٔ نرم دور نشانگر
+ضبط می‌کند و فایل را مستقیم روی دیسک خودت می‌گذارد. رابط کاربری کاملاً فارسی و
+راست‌به‌چپ است و در یک پنجرهٔ WebView (Tauri v2) رسم می‌شود؛ موتور ضبط Rust است.
 
-**کادرین** یک ضبط‌کنندهٔ صفحهٔ سبک برای ویندوز است که با Rust ساخته شده است. برای آموزش، دمو و ضبط کار با نرم‌افزارها طراحی شده: نمایشگر را انتخاب کنید، محل ذخیره را تعیین کنید و ضبط را 시작 کنید.
+Kadrin is a lightweight Windows screen recorder: it captures a display with a soft
+cursor halo and writes the file straight to your disk. The interface is a Persian,
+right-to-left WebView page (Tauri v2) over a Rust recording engine.
 
-Kadrin is a lightweight Windows screen recorder written in Rust. It focuses on a quick workflow: choose a display and output folder, select MP4 or MKV, and start recording.
+![کادرین — پنجرهٔ اصلی](docs/studio-fa.png)
 
-The interface is also available as a **web studio** (`web/`): a zero-dependency HTML/CSS/JS build with a scene rail, preview canvas, source strip, and control deck — Persian (RTL) by default, English on one click. See [web/README.md](web/README.md).
+![کادرین — در حال ضبط](docs/live-fa.png)
 
 ## Features — قابلیت‌ها
 
-- Select any connected display, including monitors with negative desktop coordinates.
-- Live recording timer and frame counter.
+- Pick any connected display, including monitors with negative desktop coordinates.
+- Live recording clock and a low-bandwidth preview of the display while it records.
 - Cursor halo that can be enabled or disabled before recording.
 - The pointer and halo are drawn into the video frames, so they are visible in the final video.
 - MP4 and MKV output at 30 FPS using Motion-JPEG; no FFmpeg installation is required.
@@ -19,17 +23,20 @@ The interface is also available as a **web studio** (`web/`): a zero-dependency 
 - Update dialog with **Update now**, **Later**, and **Ignore this version**.
 - SHA-256 verification for downloaded updates when GitHub provides a digest.
 - Native folder picker and one-click access to the output folder.
-- Modern dark studio interface with a sidebar, display preview, settings cards, and a prominent capture timer.
-- **Web studio** (`web/`) — OBS-inspired layout in plain HTML/CSS/JS, Persian-first RTL with a Vazirmatn + Inter type stack, self-hosted fonts, and a bridge contract for wiring it to the Rust recorder.
+- **WebView interface** — frameless Tauri v2 window, Persian RTL, dawn-over-indigo palette, drifting light, glass sidebar and a live preview of the display while recording.
+- **Live preview** of the chosen display during a take, with a running clock.
+- **Library** of finished takes with size and date, and a one-click jump to the folder.
+- **Persistent settings** — output folder, halo, container, frame rate, countdown and the last display you chose.
+- **Keyboard-first** — `R` toggles recording, `Ctrl + ←/→/↑` move between panels.
 - Video-only recording; audio capture is planned for a later release.
 
 ## Use — روش استفاده
 
 1. Run `Kadrin.exe`.
-2. Choose the display, output folder, and **MP4** or **MKV** format.
-3. Leave **Cursor halo** enabled if you want viewers to follow the pointer more easily.
-4. Click **Start recording**.
-5. Click **Stop recording** and wait for Kadrin to finalize the file.
+2. Choose the display in the sidebar, and the folder from **تنظیمات** if the default does not suit you.
+3. Leave **هالهٔ نشانگر** (the cursor halo) on if you want viewers to follow the pointer more easily.
+4. Press **شروع ضبط**, or just `R`.
+5. Press **پایان ضبط** when you are done; the file is finalized and listed in **کتابخانه**.
 
 Files are saved as:
 
@@ -136,12 +143,16 @@ push to main
 
 ## Build from source — ساخت از سورس
 
-Kadrin currently targets Windows. On a Windows machine with the Rust stable toolchain and Visual Studio Build Tools:
+Kadrin targets Windows, where it uses the WebView2 runtime that ships with Windows 10 and 11.
 
 ```powershell
 cargo test --release
 cargo build --release
 target\release\Kadrin.exe --smoke-test
+
+# interface tests (no Rust toolchain needed)
+npm install --no-save jsdom
+node --test tests/ui_harness.mjs
 ```
 
 The executable is written to:
@@ -154,15 +165,23 @@ The GitHub Actions workflow runs formatting, Clippy, tests, a real executable sm
 
 ## Project layout — ساختار پروژه
 
-- `src/capture.rs` — display enumeration, GDI screen capture, cursor and halo rendering.
-- `src/recorder.rs` — recording thread, frame pacing, JPEG encoding, format selection, and file lifecycle.
-- `src/mp4.rs` — streaming MP4/Motion-JPEG muxer and container tests.
-- `src/mkv.rs` — streaming Matroska/Motion-JPEG muxer and EBML tests.
-- `src/update.rs` — GitHub release checks, update preferences, download verification, and Windows replacement helper.
-- `src/ui.rs` — native egui interface, recording state, and update dialog.
-- `web/` — the web studio: `index.html`, `css/` (tokens, layout, components, studio, RTL), `js/` (i18n, bridge, app). Open `web/index.html` or serve it with any static server.
-- `.github/workflows/ci.yml` — Windows validation, smoke test, and executable artifact.
+The engine is Rust, the interface is one WebView page. They meet in `src/app.rs`,
+which is the only place that knows both sides.
+
+- `src/main.rs` — Tauri bootstrap: one frameless dark window, the command list, the smoke test entry point.
+- `src/app.rs` — commands and events (`list_monitors`, `start`, `stop`, `check_updates`, …), session state, base64 preview frames.
+- `src/capture.rs` — display enumeration and GDI capture; `src/halo.rs` holds the pure halo maths.
+- `src/recorder.rs` — the frame pipeline: capture → halo → JPEG → container, plus the live preview stream.
+- `src/sink.rs` — the writer seam (MP4/MKV) that lets the pipeline be tested without a screen.
+- `src/session.rs` — file naming, `.partial` handling, clock and size helpers.
+- `src/settings.rs` — `settings.json`, with repair for hand-edited values.
+- `src/mp4.rs`, `src/mkv.rs` — streaming Motion-JPEG muxers.
+- `src/update.rs` — GitHub release check, SHA-256 verified download, self-replacement.
+- `frontend/` — `index.html`, `css/` (tokens, base, shell, panels, motion), `js/` (`bridge`, `app`, `format`), and the self-hosted Vazirmatn/Inter fonts.
+- `tests/ui_harness.mjs` — drives the real interface scripts against a small DOM and a fake engine.
+- `tauri.conf.json`, `capabilities/`, `icons/`, `build.rs` — the Tauri shell.
+- `.github/workflows/ci.yml` — interface tests on Linux, build/Clippy/tests/smoke test on Windows.
 
 ## Roadmap — مسیر پیش‌رو
 
-v0.3.0 delivered the redesigned native UI, and v0.4.0 adds the web studio. Next up: a small WebView2 host so the web studio can drive the same Rust recorder, then region capture, 60 FPS pacing, microphone and system audio, and configurable quality. Every step that changes the app ships as an automatic release, so installed copies update themselves.
+The WebView rebuild is in. Next up: region capture with a drag-to-select overlay, true 60 FPS pacing, microphone and system audio, and an adjustable JPEG quality. Every step that changes the app ships as an automatic release, so installed copies update themselves.

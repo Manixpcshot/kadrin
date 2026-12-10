@@ -6,3 +6,10 @@ Thumbs.db
 # Python caches from release tooling
 __pycache__/
 *.pyc
+
+# Node tooling for the interface tests (installed ad hoc, never committed)
+/node_modules/
+npm-debug.log*
+
+# WebView build outputs and generated Tauri schemas
+/gen/schemas/

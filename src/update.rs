@@ -107,6 +107,57 @@ pub fn spawn_update_download(release: ReleaseInfo, events: Sender<UpdateEvent>) 
     });
 }
 
+/// A one-shot check the WebView can await, returning a ready-to-render summary.
+pub fn check_now() -> Result<Option<UpdateSummary>, String> {
+    let config = UpdateConfig::load();
+    check_latest(config.ignored_version).map(|found| found.map(UpdateSummary::from))
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+pub struct UpdateSummary {
+    pub tag: String,
+    pub name: String,
+    pub notes: String,
+    pub url: String,
+    pub asset_size: u64,
+}
+
+impl From<ReleaseInfo> for UpdateSummary {
+    fn from(release: ReleaseInfo) -> Self {
+        Self {
+            tag: release.tag_name.clone(),
+            name: release.display_name(),
+            notes: release.body.clone().unwrap_or_default(),
+            url: release.html_url.clone(),
+            asset_size: release.windows_asset().map(|asset| asset.size).unwrap_or(0),
+        }
+    }
+}
+
+/// Downloads and installs the latest release, returning its tag so the UI can
+/// tell the user what is about to be installed.
+pub fn download_and_install(
+    progress: impl Fn(u64, u64) + Send + 'static,
+) -> Result<String, String> {
+    let config = UpdateConfig::load();
+    let release = check_latest(config.ignored_version)
+        .map_err(|error| error.to_string())?
+        .ok_or_else(|| "You are already on the newest version.".to_string())?;
+    let tag = release.tag_name.clone();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    spawn_update_download(release, sender);
+    let path = loop {
+        match receiver.recv() {
+            Ok(UpdateEvent::DownloadProgress { downloaded, total }) => progress(downloaded, total),
+            Ok(UpdateEvent::DownloadFinished { result, .. }) => break result?,
+            Ok(UpdateEvent::CheckFinished(_)) => {}
+            Err(_) => return Err("The update download stopped unexpectedly.".to_string()),
+        }
+    };
+    install_update(&path)?;
+    Ok(tag)
+}
+
 fn check_latest(ignored_version: Option<String>) -> Result<Option<ReleaseInfo>, String> {
     let release: ReleaseInfo = ureq::get(LATEST_RELEASE_URL)
         .set("Accept", "application/vnd.github+json")
@@ -198,26 +249,8 @@ fn download_release(release: &ReleaseInfo, events: Sender<UpdateEvent>) -> Resul
 
 pub fn install_update(downloaded_path: &Path) -> Result<(), String> {
     let current_exe = std::env::current_exe().map_err(|error| error.to_string())?;
+    let script = install_script(downloaded_path, &current_exe, std::process::id());
     let script_path = std::env::temp_dir().join("Kadrin-update.ps1");
-    let script = format!(
-        r#"$ErrorActionPreference = 'Stop'
-try {{
-    Wait-Process -Id {pid} -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 500
-    Unblock-File -LiteralPath '{downloaded}'
-    Copy-Item -LiteralPath '{downloaded}' -Destination '{target}' -Force
-    Remove-Item -LiteralPath '{downloaded}' -Force -ErrorAction SilentlyContinue
-    Start-Process -FilePath '{target}'
-    Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
-}} catch {{
-    $_ | Out-File -LiteralPath (Join-Path $env:TEMP 'Kadrin-update-error.log') -Encoding utf8
-    exit 1
-}}
-"#,
-        pid = std::process::id(),
-        downloaded = powershell_quote(downloaded_path),
-        target = powershell_quote(&current_exe),
-    );
     fs::write(&script_path, script).map_err(|error| error.to_string())?;
 
     Command::new("powershell.exe")
@@ -234,6 +267,29 @@ try {{
         .spawn()
         .map_err(|error| error.to_string())?;
     Ok(())
+}
+
+/// The swap script, split out so its quoting is unit-tested without running it.
+pub fn install_script(downloaded_path: &Path, target: &Path, pid: u32) -> String {
+    format!(
+        r#"$ErrorActionPreference = 'Stop'
+try {{
+    Wait-Process -Id {pid} -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 500
+    Unblock-File -LiteralPath '{downloaded}'
+    Copy-Item -LiteralPath '{downloaded}' -Destination '{target}' -Force
+    Remove-Item -LiteralPath '{downloaded}' -Force -ErrorAction SilentlyContinue
+    Start-Process -FilePath '{target}'
+    Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
+}} catch {{
+    $_ | Out-File -LiteralPath (Join-Path $env:TEMP 'Kadrin-update-error.log') -Encoding utf8
+    exit 1
+}}
+"#,
+        pid = pid,
+        downloaded = powershell_quote(downloaded_path),
+        target = powershell_quote(target),
+    )
 }
 
 fn powershell_quote(path: &Path) -> String {
