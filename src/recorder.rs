@@ -369,7 +369,9 @@ mod tests {
         let mut sink: Box<dyn VideoSink> = Box::new(MemorySink { frames: Vec::new() });
         let stopper = stop.clone();
         std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(120));
+            // Long enough for at least one progress report even on a slow,
+            // shared CI machine: progress lands on every 15th frame.
+            std::thread::sleep(Duration::from_millis(900));
             stopper.store(true, Ordering::Relaxed);
         });
 
@@ -384,11 +386,11 @@ mod tests {
         )
         .expect("the stub pipeline succeeds");
 
-        let frames = receiver
+        let reports = receiver
             .try_iter()
             .filter(|event| matches!(event, RecorderEvent::Progress(_)))
             .count();
-        assert!(frames >= 1, "progress is reported while recording");
+        assert!(reports >= 1, "progress is reported while recording");
     }
 
     #[test]

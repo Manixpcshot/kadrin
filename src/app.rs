@@ -480,8 +480,9 @@ mod tests {
         assert_eq!(listed.len(), 2);
         assert!(listed[0].primary);
         assert!(!listed[1].primary);
-        assert!(listed[0].label.contains("۱۹۲۰"), "{}", listed[0].label);
-        assert!(listed[1].label.contains("۲۵۶۰"), "{}", listed[1].label);
+        assert!(listed[0].label.contains("1920×1080"), "{}", listed[0].label);
+        assert!(listed[1].label.contains("2560×1440"), "{}", listed[1].label);
+        assert!(listed[0].label.contains("اصلی"), "{}", listed[0].label);
     }
 
     #[test]

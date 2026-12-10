@@ -180,10 +180,14 @@ mod tests {
     #[test]
     fn a_broken_file_degrades_to_defaults() {
         let dir = std::env::temp_dir().join(format!("kadrin-broken-{}", std::process::id()));
-        let path = settings_path(Some(dir.clone()));
         std::fs::create_dir_all(&dir).expect("temp dir");
+        let path = settings_path(Some(dir.clone()));
         std::fs::write(&path, "{ not json").expect("write");
-        assert_eq!(load_from(&path), Settings::default());
+        assert_eq!(
+            load_from(&path),
+            Settings::default(),
+            "a broken file is ignored"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 }
