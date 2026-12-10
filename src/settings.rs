@@ -180,8 +180,10 @@ mod tests {
     #[test]
     fn a_broken_file_degrades_to_defaults() {
         let dir = std::env::temp_dir().join(format!("kadrin-broken-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("temp dir");
         let path = settings_path(Some(dir.clone()));
+        // `settings_path` nests a `Kadrin` folder; make the real parent.
+        std::fs::create_dir_all(path.parent().expect("settings path has a parent"))
+            .expect("temp dir");
         std::fs::write(&path, "{ not json").expect("write");
         assert_eq!(
             load_from(&path),
