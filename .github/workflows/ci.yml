@@ -41,6 +41,21 @@ jobs:
             exit 1
           }
 
+      - name: Diagnose the release bump
+        shell: pwsh
+        env:
+          KADRIN_VERSION_FLOOR: v0.5.2
+        run: |
+          Write-Output "python: $(python --version 2>&1)"
+          $bytes = [System.IO.File]::ReadAllBytes("CHANGELOG.md")
+          $crlf = 0; for ($i=0; $i -lt $bytes.Length-1; $i++) { if ($bytes[$i] -eq 13 -and $bytes[$i+1] -eq 10) { $crlf++ } }
+          Write-Output "CRLF pairs: $crlf"
+          Get-Content CHANGELOG.md -TotalCount 6
+          Write-Output "--- bump ---"
+          python scripts/bump_version.py --force
+          Write-Output "exit=$LASTEXITCODE"
+          git --no-pager diff --stat
+
       - name: Run Clippy
         run: |
           cargo clippy --all-targets -- -D warnings *> clippy.log

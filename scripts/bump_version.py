@@ -187,7 +187,7 @@ def main(argv: list[str]) -> None:
         fail("CHANGELOG.md not found; run from the repository root")
 
     cargo = CARGO_TOML.read_text(encoding="utf-8")
-    changelog = CHANGELOG.read_text(encoding="utf-8")
+    changelog = CHANGELOG.read_text(encoding="utf-8").replace("\r\n", "\n").replace("\r", "\n")
     changelog, repairs = normalize(changelog)
     for repair in repairs:
         print(f"release: changelog repair — {repair}")
