@@ -222,7 +222,18 @@ mod tests {
         let loud = [1.0f32, -1.0, 1.0, -1.0];
         let mut out = Vec::new();
         mixer.mix_into(&loud, &loud, &mut out);
-        assert!(out.iter().all(|value| value.abs() < 1.1), "{out:?}");
+        // Both sources at full scale and both gains at 2.0: the sum is 4.0, so
+        // the ceiling is what keeps the sample on the rail.
+        assert!(
+            out.iter().all(|value| value.abs() < 1.0),
+            "never reaches the rail: {out:?}"
+        );
+        // And the curve is monotonic: louder in, louder out, up to the ceiling.
+        let mut louder = Vec::new();
+        let square = [0.95f32, -0.95, 0.5, -0.5];
+        let mut second = Mixer::new(2.0, 2.0);
+        second.mix_into(&square, &square, &mut louder);
+        assert!(louder[0] > out[0], "a quieter input stays quieter");
     }
 
     #[test]

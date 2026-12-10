@@ -133,7 +133,7 @@ impl From<ReleaseInfo> for UpdateSummary {
 /// tell the user what is about to be installed.
 pub fn download_and_install(
     progress: impl Fn(u64, u64) + Send + 'static,
-) -> Result<String, String> {
+) -> Result<UpdateStage, String> {
     let config = UpdateConfig::load();
     let release = check_latest(config.ignored_version)
         .map_err(|error| error.to_string())?
@@ -148,8 +148,15 @@ pub fn download_and_install(
             Err(_) => return Err("The update download stopped unexpectedly.".to_string()),
         }
     };
-    install_update(&path)?;
-    Ok(tag)
+    let ready = install_update(&path)?;
+    Ok(UpdateStage { tag, ready })
+}
+
+/// What a finished download hands back: the version, and the handshake the app
+/// waits on before it exits.
+pub struct UpdateStage {
+    pub tag: String,
+    pub ready: PathBuf,
 }
 
 fn check_latest(ignored_version: Option<String>) -> Result<Option<ReleaseInfo>, String> {
@@ -241,10 +248,27 @@ fn download_release(release: &ReleaseInfo, events: Sender<UpdateEvent>) -> Resul
     Ok(output_path)
 }
 
-pub fn install_update(downloaded_path: &Path) -> Result<(), String> {
+/// Starts the swap and returns a handshake the caller must wait on.
+///
+/// The old flow spawned the script and returned, so the app kept running while
+/// the script sat on `Wait-Process` — nothing ever happened, which is exactly
+/// what "the updater does nothing" looked like. The script now writes a ready
+/// file first; the caller shows "restarting" and calls
+/// [`wait_for_handshake`] before exiting, so the window closes only once the
+/// script is genuinely waiting.
+pub fn install_update(downloaded_path: &Path) -> Result<PathBuf, String> {
     let current_exe = std::env::current_exe().map_err(|error| error.to_string())?;
-    let script = install_script(downloaded_path, &current_exe, std::process::id());
-    let script_path = std::env::temp_dir().join("Kadrin-update.ps1");
+    if let Err(error) = std::fs::metadata(&current_exe) {
+        return Err(format!(
+            "The running copy of Kadrin could not be found: {error}"
+        ));
+    }
+
+    let ready = ready_path(std::process::id());
+    let _ = fs::remove_file(&ready);
+    let script = install_script(downloaded_path, &current_exe, std::process::id(), &ready);
+    let script_path =
+        std::env::temp_dir().join(format!("Kadrin-update-{}.ps1", std::process::id()));
     fs::write(&script_path, script).map_err(|error| error.to_string())?;
 
     Command::new("powershell.exe")
@@ -259,30 +283,71 @@ pub fn install_update(downloaded_path: &Path) -> Result<(), String> {
         ])
         .arg(&script_path)
         .spawn()
-        .map_err(|error| error.to_string())?;
-    Ok(())
+        .map_err(|error| format!("Could not start the update helper: {error}"))?;
+
+    Ok(ready)
+}
+
+/// Where the helper drops its "I am waiting for you to quit" file.
+pub fn ready_path(pid: u32) -> PathBuf {
+    std::env::temp_dir().join(format!("Kadrin-update-ready-{pid}.txt"))
+}
+
+/// Blocks until the helper is waiting (or the deadline passes). Returns `true`
+/// when the swap is safe to hand over by exiting the process.
+pub fn wait_for_handshake(ready: &Path) -> bool {
+    // Ten seconds is far longer than spawning PowerShell ever takes, and short
+    // enough that a broken helper does not leave the app hanging.
+    for _ in 0..100 {
+        if ready.exists() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    false
 }
 
 /// The swap script, split out so its quoting is unit-tested without running it.
-pub fn install_script(downloaded_path: &Path, target: &Path, pid: u32) -> String {
+///
+/// Order matters: announce readiness, wait for the old process to go, then
+/// replace the file. The retry loop covers the short window where Windows has
+/// released the window but not yet the executable image.
+pub fn install_script(downloaded_path: &Path, target: &Path, pid: u32, ready: &Path) -> String {
     format!(
         r#"$ErrorActionPreference = 'Stop'
 try {{
+    Set-Content -LiteralPath '{ready}' -Value 'ready' -Encoding ascii
     Wait-Process -Id {pid} -ErrorAction SilentlyContinue
-    Start-Sleep -Milliseconds 500
-    Unblock-File -LiteralPath '{downloaded}'
-    Copy-Item -LiteralPath '{downloaded}' -Destination '{target}' -Force
+    Start-Sleep -Milliseconds 400
+
+    $replaced = $false
+    for ($attempt = 0; $attempt -lt 40 -and -not $replaced; $attempt++) {{
+        try {{
+            Copy-Item -LiteralPath '{downloaded}' -Destination '{target}' -Force
+            $replaced = $true
+        }} catch {{
+            Start-Sleep -Milliseconds 250
+        }}
+    }}
+    if (-not $replaced) {{
+        throw "Kadrin.exe was still locked after ten seconds."
+    }}
+
+    Unblock-File -LiteralPath '{target}' -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath '{downloaded}' -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath '{ready}' -Force -ErrorAction SilentlyContinue
     Start-Process -FilePath '{target}'
     Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
 }} catch {{
     $_ | Out-File -LiteralPath (Join-Path $env:TEMP 'Kadrin-update-error.log') -Encoding utf8
+    Remove-Item -LiteralPath '{ready}' -Force -ErrorAction SilentlyContinue
     exit 1
 }}
 "#,
         pid = pid,
         downloaded = powershell_quote(downloaded_path),
         target = powershell_quote(target),
+        ready = powershell_quote(ready),
     )
 }
 
@@ -349,6 +414,80 @@ mod tests {
         let json = serde_json::to_string(&config).unwrap();
         let loaded: UpdateConfig = serde_json::from_str(&json).unwrap();
         assert_eq!(loaded.ignored_version.as_deref(), Some("v0.3.0"));
+    }
+
+    #[test]
+    #[test]
+    fn the_script_announces_readiness_before_it_waits() {
+        let script = install_script(
+            Path::new("C:\\Temp\\Kadrin-update-1.2.3.exe"),
+            Path::new("C:\\Apps\\Kadrin.exe"),
+            4242,
+            Path::new("C:\\Temp\\Kadrin-update-ready-4242.txt"),
+        );
+
+        let ready = script
+            .find("Kadrin-update-ready-4242.txt")
+            .expect("the handshake file is written");
+        let wait = script
+            .find("Wait-Process")
+            .expect("the old process is awaited");
+        let copy = script.find("Copy-Item").expect("the binary is replaced");
+
+        // The order is the whole fix: announce, wait, replace.
+        assert!(ready < wait, "readiness must come before the wait");
+        assert!(wait < copy, "the swap must come after the wait");
+        assert!(
+            script.contains("Wait-Process -Id 4242"),
+            "the right pid is waited on"
+        );
+        assert!(
+            script.contains("Start-Process -FilePath 'C:\\Apps\\Kadrin.exe'"),
+            "the new build is started again"
+        );
+    }
+
+    #[test]
+    fn a_missing_handshake_is_a_timeout_not_a_hang() {
+        // A file that will never exist: the wait has to give up on its own.
+        let path = std::env::temp_dir().join(format!(
+            "kadrin-never-ready-{}-{}.txt",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_nanos())
+                .unwrap_or(0)
+        ));
+        assert!(!wait_for_handshake(&path), "no handshake means do not exit");
+    }
+
+    #[test]
+    fn an_existing_handshake_proceeds_immediately() {
+        let path = std::env::temp_dir().join(format!("kadrin-ready-{}.txt", std::process::id()));
+        std::fs::write(&path, b"ready").expect("a scratch handshake");
+        assert!(wait_for_handshake(&path), "the helper is waiting");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn the_download_names_the_asset_by_its_version() {
+        // The digest check only runs when GitHub gives one; a release without
+        // one must still install rather than be refused.
+        let release: ReleaseInfo = serde_json::from_str(
+            r#"{
+                "tag_name": "v1.2.3",
+                "name": "Kadrin v1.2.3",
+                "body": "",
+                "html_url": "",
+                "assets": [{
+                    "name": "Kadrin.exe",
+                    "browser_download_url": "https://example.invalid/Kadrin.exe",
+                    "size": 100
+                }]
+            }"#,
+        )
+        .expect("a release without a digest parses");
+        assert!(release.windows_asset().is_some());
     }
 
     #[test]

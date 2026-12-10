@@ -20,6 +20,7 @@ jpeg-encoder = { version = "0.7", features = ["simd"] }
 # WebView can only play that. Pure Rust, so nothing has to be installed.
 oxideav-aac = "0.1"
 oxideav-core = "0.1"
+oxideav-h264 = "0.1"
 rfd = "0.15"
 semver = "1"
 serde = { version = "1", features = ["derive"] }

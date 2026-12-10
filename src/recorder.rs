@@ -1,4 +1,4 @@
-//! The recording loop: capture → overlay → JPEG → container, plus a preview
+//! The recording loop: capture → overlay → H.264 → container, plus a preview
 //! stream the UI can show while recording.
 
 use std::fs::{self, File};
@@ -9,6 +9,8 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+// JPEG stays for the live preview (one small image) and for the test helper;
+// the video track itself is H.264.
 use jpeg_encoder::{ColorType, Encoder};
 
 use crate::aac::{self, AacEncoder, Mixer};
@@ -17,6 +19,7 @@ use crate::capture::{draw_cursor_overlay, ScreenCapture};
 use crate::model::{DiskFormat, DiskRecordingSettings};
 use crate::session::{output_path, partial_path};
 use crate::sink::{open_sink, NullSink, VideoSink};
+use crate::video::{EncodedSample, VideoEncoder};
 
 pub const FPS: u32 = 30;
 /// A light preview frame every N frames. It is encoded on this thread, so the
@@ -24,6 +27,33 @@ pub const FPS: u32 = 30;
 /// dominating a frame budget.
 const PREVIEW_RESOLUTION: Duration = Duration::from_millis(200);
 const PREVIEW_MAX_WIDTH: u32 = 640;
+/// The video track's timescale, shared with the MP4 writer.
+const MOVIE_TIMESCALE: u32 = 90_000;
+/// Seconds between keyframes. Two seconds is the usual screen-recording
+/// compromise: seeking stays instant without spending too much bitrate.
+const KEYFRAME_SECONDS: u32 = 2;
+
+/// What the container needs, kept together so the pipeline can open it at the
+/// first frame rather than up front: neither MP4 nor MKV can be started before
+/// the encoder has produced its decoder configuration.
+pub struct ContainerPlan {
+    file: File,
+    format: DiskFormat,
+    fps: u32,
+    audio_config: Option<Vec<u8>>,
+}
+
+/// Bits per second for the video track, from the display size and the quality
+/// setting. Screen content is mostly flat, so these are generous but not
+/// wasteful; the encoder's rate control does the rest.
+fn video_bitrate(width: u32, height: u32, fps: u32, quality: u8) -> u32 {
+    // Bits per pixel per frame: 0.05 is "small file", 0.16 is "visually clean".
+    let bits_per_pixel = 0.05 + (f32::from(quality.clamp(40, 95)) - 40.0) / 55.0 * 0.11;
+    let pixels = f64::from(width.max(2)) * f64::from(height.max(2));
+    let raw = pixels * f64::from(fps.max(1)) * f64::from(bits_per_pixel);
+    // Keep it inside what an H.264 Main stream is comfortable with.
+    (raw as u32).clamp(1_000_000, 40_000_000)
+}
 
 #[derive(Debug)]
 pub enum RecorderEvent {
@@ -114,14 +144,11 @@ pub fn record_to_path(
         let _ = events.send(RecorderEvent::Warning(warning.clone()));
     }
 
-    let mut sink = open_sink(
-        File::create(temp_path).map_err(|error| error.to_string())?,
-        settings.monitor.width.max(0) as u32,
-        settings.monitor.height.max(0) as u32,
-        settings.fps,
-        settings.format,
-        audio_config,
-    )?;
+    let width = settings.monitor.width.max(0) as u32;
+    let height = settings.monitor.height.max(0) as u32;
+    let bitrate = video_bitrate(width, height, settings.fps, settings.quality);
+    let encoder = VideoEncoder::new(width, height, settings.fps, bitrate, KEYFRAME_SECONDS)?;
+
     let config = PipelineConfig {
         width: settings.monitor.width as usize,
         height: settings.monitor.height as usize,
@@ -132,7 +159,21 @@ pub fn record_to_path(
         system_gain: settings.system_gain,
         mic_gain: settings.mic_gain,
     };
-    run_pipeline(source, &mut sink, &config, audio_sources, stop, &events)
+    let container = ContainerPlan {
+        file: File::create(temp_path).map_err(|error| error.to_string())?,
+        format: settings.format,
+        fps: settings.fps,
+        audio_config,
+    };
+    run_pipeline(
+        source,
+        encoder,
+        &config,
+        container,
+        audio_sources,
+        stop,
+        &events,
+    )
 }
 
 struct GdiFrames<'a> {
@@ -165,6 +206,8 @@ pub struct PipelineConfig {
     pub height: usize,
     pub halo_enabled: bool,
     pub fps: u32,
+    /// Still used for the preview, which stays JPEG: it is one image, not a
+    /// stream, and JPEG is the cheapest thing to decode in a WebView.
     pub quality: u8,
     pub audio_bitrate: u32,
     /// System and microphone gains, already clamped by the UI.
@@ -189,20 +232,27 @@ impl Default for PipelineConfig {
 
 /// The portable heart of the recorder. Runs until `stop` is set (one frame is
 /// always captured so a very short take still produces a valid file).
+#[allow(clippy::too_many_arguments)]
 pub fn run_pipeline(
     mut source: impl FrameSource,
-    sink: &mut Box<dyn VideoSink>,
+    mut encoder: VideoEncoder,
     config: &PipelineConfig,
+    container: ContainerPlan,
     mut audio_sources: Vec<Box<dyn AudioSource>>,
     stop: Arc<AtomicBool>,
     events: &Sender<RecorderEvent>,
 ) -> Result<(), String> {
     let interval = Duration::from_secs_f64(1.0 / f64::from(config.fps.max(1)));
     let mut next_frame = Instant::now();
+    let started = Instant::now();
+    // Wall-clock time of the last sample we wrote, so each sample carries the
+    // time it actually covered. A capture that falls behind then produces a
+    // file with honest timing instead of one that plays too fast.
+    let mut emitted_at = started;
     let mut frames = 0usize;
     let mut next_preview = Instant::now();
     let mut mixer = Mixer::new(config.system_gain, config.mic_gain);
-    let mut encoder = if sink.has_audio() && !audio_sources.is_empty() {
+    let mut audio_encoder = if container.audio_config.is_some() && !audio_sources.is_empty() {
         Some(AacEncoder::new(config.audio_bitrate)?)
     } else {
         None
@@ -211,6 +261,10 @@ pub fn run_pipeline(
     let mut pending_audio: Vec<f32> = Vec::new();
     let mut system_buffer: Vec<f32> = Vec::new();
     let mut mixed: Vec<f32> = Vec::new();
+    // The container opens on the first encoded sample, once the SPS and PPS
+    // exist. Until then every sink call is skipped.
+    let mut sink: Option<Box<dyn VideoSink>> = None;
+    let audio_config = container.audio_config.clone();
 
     loop {
         if frames > 0 && stop.load(Ordering::Relaxed) {
@@ -226,11 +280,40 @@ pub fn run_pipeline(
             cursor,
             config.halo_enabled,
         );
-        let jpeg = encode_jpeg(source.pixels(), config.width, config.height, config.quality)?;
-        sink.push_frame(&jpeg)?;
+
+        let samples = encoder.encode(source.pixels(), config.width, config.height)?;
+        if sink.is_none() && !encoder.config().is_empty() {
+            sink = Some(open_sink(
+                container
+                    .file
+                    .try_clone()
+                    .map_err(|error| error.to_string())?,
+                encoder.width(),
+                encoder.height(),
+                container.fps,
+                container.format,
+                encoder.config(),
+                audio_config.clone(),
+            )?);
+        }
+        let now = Instant::now();
+        let duration = movie_ticks(now.saturating_duration_since(emitted_at), config.fps);
+        emitted_at = now;
+        if let Some(open) = sink.as_mut() {
+            for (index, sample) in samples.iter().enumerate() {
+                // Several samples come out of one send only when the encoder
+                // groups pictures; give the last one the measured span.
+                let span = if index + 1 == samples.len() {
+                    duration
+                } else {
+                    0
+                };
+                write_sample(open, sample, span)?;
+            }
+        }
 
         // ── audio, in the same rhythm as the frames ──
-        if let Some(encoder) = encoder.as_mut() {
+        if let Some(encoder) = audio_encoder.as_mut() {
             let mut mic_buffer: Vec<f32> = Vec::new();
             for (index, audio_source) in audio_sources.iter_mut().enumerate() {
                 let target = if index == 0 {
@@ -248,8 +331,10 @@ pub fn run_pipeline(
             let stride = aac::FRAME_SAMPLES * usize::from(aac::CHANNELS);
             while pending_audio.len() >= stride {
                 let block: Vec<f32> = pending_audio.drain(..stride).collect();
-                for frame in encoder.encode(&block)? {
-                    sink.push_audio(&frame.data)?;
+                if let Some(open) = sink.as_mut() {
+                    for frame in encoder.encode(&block)? {
+                        open.push_audio(&frame.data)?;
+                    }
                 }
             }
             let (system_peak, mic_peak) = mixer.take_peaks();
@@ -284,26 +369,74 @@ pub fn run_pipeline(
         }
     }
 
-    // Flush the last partial audio block, padded with silence so the final
-    // frame is whole and every player decodes it.
-    if let Some(mut encoder) = encoder {
-        aac::pad_to_frame(&mut pending_audio);
-        if !pending_audio.is_empty() {
-            for frame in encoder.encode(&pending_audio)? {
-                sink.push_audio(&frame.data)?;
-            }
-        }
-        for frame in encoder.flush()? {
-            sink.push_audio(&frame.data)?;
+    // Whatever the encoder is still holding belongs in the file.
+    let tail = encoder.flush()?;
+    if sink.is_none() && !encoder.config().is_empty() {
+        sink = Some(open_sink(
+            container
+                .file
+                .try_clone()
+                .map_err(|error| error.to_string())?,
+            encoder.width(),
+            encoder.height(),
+            container.fps,
+            container.format,
+            encoder.config(),
+            audio_config.clone(),
+        )?);
+    }
+    if let Some(open) = sink.as_mut() {
+        let span = movie_ticks(interval, config.fps);
+        for (index, sample) in tail.iter().enumerate() {
+            let span = if index + 1 == tail.len() { span } else { 0 };
+            write_sample(open, sample, span)?;
         }
     }
 
-    let taken = std::mem::replace(sink, Box::new(NullSink));
-    taken.finish()?;
+    // Flush the last partial audio block, padded with silence so the final
+    // frame is whole and every player decodes it.
+    if let Some(mut encoder) = audio_encoder {
+        aac::pad_to_frame(&mut pending_audio);
+        if let Some(open) = sink.as_mut() {
+            if !pending_audio.is_empty() {
+                for frame in encoder.encode(&pending_audio)? {
+                    open.push_audio(&frame.data)?;
+                }
+            }
+            for frame in encoder.flush()? {
+                open.push_audio(&frame.data)?;
+            }
+        }
+    }
+
     if frames == 0 {
         return Err("No video frames were captured".to_string());
     }
-    Ok(())
+    match sink {
+        Some(open) => open.finish(),
+        None => Err("The capture produced no video frames".to_string()),
+    }
+}
+
+/// One H.264 sample into the container, remembering its seek point.
+fn write_sample(
+    sink: &mut Box<dyn VideoSink>,
+    sample: &EncodedSample,
+    duration: u32,
+) -> Result<(), String> {
+    sink.push_frame(&sample.data, sample.keyframe, duration)
+}
+
+/// A wall-clock span in movie timescale units, never zero (a sample that covers
+/// no time breaks the table) and never absurd (a stall must not swallow the
+/// rest of the file).
+fn movie_ticks(span: Duration, fps: u32) -> u32 {
+    let nominal = 1_000.0 / f64::from(fps.max(1));
+    let millis = span.as_secs_f64() * 1_000.0;
+    let clamped = millis.clamp(nominal.min(1.0), nominal * 8.0);
+    ((clamped / 1_000.0) * f64::from(MOVIE_TIMESCALE))
+        .round()
+        .max(1.0) as u32
 }
 
 /// Opens the audio devices for a take, reporting anything that went wrong so
@@ -313,6 +446,11 @@ pub fn open_audio(plan: &audio::AudioPlan) -> (Vec<Box<dyn AudioSource>>, Vec<St
 }
 
 /// BGRA → RGB JPEG at the native resolution.
+///
+/// Only tests reach this now — the video track is H.264, and the live preview
+/// has its own downscaling encoder — so it is gated rather than left as dead
+/// code in the release build.
+#[cfg(test)]
 pub fn encode_jpeg(
     bgra: &[u8],
     width: usize,
@@ -405,15 +543,28 @@ pub fn smoke_test() -> Result<(), String> {
         .ok_or_else(|| "No display was found for the smoke test.".to_string())?;
     let mut capture = ScreenCapture::new(monitor.clone()).map_err(|error| error.to_string())?;
     capture.capture().map_err(|error| error.to_string())?;
-    let jpeg = encode_jpeg(
+    // The whole video path, exactly as a take runs it: capture → H.264 →
+    // container, for both file types.
+    let mut encoder = VideoEncoder::new(
+        monitor.width as u32,
+        monitor.height as u32,
+        30,
+        video_bitrate(monitor.width as u32, monitor.height as u32, 30, 82),
+        KEYFRAME_SECONDS,
+    )?;
+    let samples = encoder.encode(
         capture.pixels(),
         monitor.width as usize,
         monitor.height as usize,
-        82,
     )?;
-    if jpeg.len() < 512 {
-        return Err("The captured frame was unexpectedly small.".to_string());
+    if samples.is_empty() {
+        return Err("The H.264 encoder produced no sample".to_string());
     }
+    let config = encoder.config().to_vec();
+    if config.is_empty() {
+        return Err("The H.264 encoder produced no decoder configuration".to_string());
+    }
+
     for format in [DiskFormat::Mp4, DiskFormat::Mkv] {
         let directory = std::env::temp_dir();
         let path = directory.join(format!("kadrin-smoke.{}", format.extension()));
@@ -423,17 +574,32 @@ pub fn smoke_test() -> Result<(), String> {
             monitor.height as u32,
             30,
             format,
+            &config,
             None,
         )?;
-        sink.push_frame(&jpeg)?;
+        for sample in &samples {
+            sink.push_frame(&sample.data, sample.keyframe, 3_000)?;
+        }
+        for sample in encoder.flush()? {
+            sink.push_frame(&sample.data, sample.keyframe, 3_000)?;
+        }
         sink.finish()?;
-        let size = fs::metadata(&path)
-            .map_err(|error| error.to_string())?
-            .len();
+        let bytes = fs::read(&path).map_err(|error| error.to_string())?;
         let _ = fs::remove_file(&path);
-        if size < 256 {
+        if bytes.len() < 256 {
             return Err(format!(
                 "The {} file was unexpectedly small.",
+                format.label()
+            ));
+        }
+        // The container must actually describe H.264, or no player opens it.
+        let magic: &[u8] = match format {
+            DiskFormat::Mp4 => b"avc1",
+            DiskFormat::Mkv => b"V_MPEG4/ISO/AVC",
+        };
+        if !bytes.windows(magic.len()).any(|window| window == magic) {
+            return Err(format!(
+                "The {} file does not declare an H.264 track.",
                 format.label()
             ));
         }
@@ -486,26 +652,32 @@ mod tests {
         }
     }
 
-    /// Counts frames in memory so the pipeline can be exercised without a disk.
-    struct MemorySink {
-        frames: Vec<Vec<u8>>,
+    /// A container the pipeline can open without caring where it lands.
+    fn memory_container(_width: u32, _height: u32) -> ContainerPlan {
+        let path = std::env::temp_dir().join(format!(
+            "kadrin-scratch-{}-{}.mp4",
+            std::process::id(),
+            rand_suffix()
+        ));
+        ContainerPlan {
+            file: File::create(&path).expect("a scratch file"),
+            format: DiskFormat::Mp4,
+            fps: 30,
+            audio_config: None,
+        }
     }
 
-    impl VideoSink for MemorySink {
-        fn push_frame(&mut self, jpeg: &[u8]) -> Result<(), String> {
-            self.frames.push(jpeg.to_vec());
-            Ok(())
-        }
-        fn finish(self: Box<Self>) -> Result<(), String> {
-            Ok(())
-        }
+    fn rand_suffix() -> u128 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_nanos())
+            .unwrap_or(0)
     }
 
     #[test]
     fn the_pipeline_stops_after_the_requested_frame_count() {
         let stop = Arc::new(AtomicBool::new(false));
         let (sender, receiver) = std::sync::mpsc::channel();
-        let mut sink: Box<dyn VideoSink> = Box::new(MemorySink { frames: Vec::new() });
         let stopper = stop.clone();
         std::thread::spawn(move || {
             // Long enough for at least one progress report even on a slow,
@@ -520,15 +692,41 @@ mod tests {
             halo_enabled: true,
             ..PipelineConfig::default()
         };
+        let encoder = VideoEncoder::new(96, 64, 30, 2_000_000, 2).expect("the encoder starts");
+        let path = std::env::temp_dir().join(format!("kadrin-pipeline-{}.mp4", std::process::id()));
+        let plan = ContainerPlan {
+            file: File::create(&path).expect("a scratch file"),
+            format: DiskFormat::Mp4,
+            fps: 30,
+            audio_config: None,
+        };
         run_pipeline(
             StubFrames::new(96, 64),
-            &mut sink,
+            encoder,
             &config,
+            plan,
             Vec::new(),
             stop,
             &sender,
         )
         .expect("the stub pipeline succeeds");
+
+        // A real, playable file: H.264 in MP4 with an avcC record.
+        let bytes = fs::read(&path).expect("the take exists");
+        let _ = fs::remove_file(&path);
+        assert_eq!(&bytes[4..8], b"ftyp", "it starts with an ISO BMFF header");
+        assert!(
+            bytes.windows(4).any(|window| window == b"avc1"),
+            "the sample entry is avc1, not JPEG"
+        );
+        assert!(
+            bytes.windows(4).any(|window| window == b"avcC"),
+            "the decoder configuration is in the file"
+        );
+        assert!(
+            !bytes.windows(4).any(|window| window == b"jpeg"),
+            "no Motion-JPEG sample entry survives"
+        );
 
         let reports = receiver
             .try_iter()
@@ -554,7 +752,6 @@ mod tests {
                 None
             }
         }
-        let mut sink: Box<dyn VideoSink> = Box::new(MemorySink { frames: Vec::new() });
         let (sender, _receiver) = std::sync::mpsc::channel();
         let config = PipelineConfig {
             width: 10,
@@ -562,10 +759,12 @@ mod tests {
             halo_enabled: false,
             ..PipelineConfig::default()
         };
+        let encoder = VideoEncoder::new(10, 10, 30, 1_000_000, 2).expect("the encoder starts");
         let error = run_pipeline(
             Broken,
-            &mut sink,
+            encoder,
             &config,
+            memory_container(10, 10),
             Vec::new(),
             Arc::new(AtomicBool::new(false)),
             &sender,

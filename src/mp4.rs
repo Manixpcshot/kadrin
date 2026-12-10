@@ -4,12 +4,12 @@ use crate::aac::{FRAME_SAMPLES, SAMPLE_RATE};
 
 const MOVIE_TIMESCALE: u32 = 90_000;
 
-/// A small ISO Base Media (MP4) writer for Motion-JPEG video, with an optional
-/// AAC audio track.
+/// A small ISO Base Media (MP4) writer for an H.264 video track, with an
+/// optional AAC audio track.
 ///
-/// Kadrin intentionally keeps the release dependency-free at runtime: screen
-/// frames are JPEG and audio is AAC, both muxed straight into an MP4 container.
-/// Without audio this is exactly the video-only file earlier releases produced.
+/// H.264 is what makes the file playable: Windows Media Player, Chrome and the
+/// WebView's own `<video>` all decode it, while the JPEG-framed MP4 that earlier
+/// releases wrote is rejected by every one of them.
 pub struct Mp4Writer<W: Write + Seek> {
     writer: W,
     width: u32,
@@ -19,6 +19,15 @@ pub struct Mp4Writer<W: Write + Seek> {
     mdat_size_position: u64,
     sample_sizes: Vec<u32>,
     chunk_offsets: Vec<u64>,
+    /// Sample indices that can be entered at, for the `stss` table.
+    sync_samples: Vec<u32>,
+    /// How long each sample stays on screen, in movie timescale units. Real
+    /// timestamps rather than "1/fps for every frame": when the capture falls
+    /// behind, the gap belongs in the file or the video runs faster than the
+    /// audio.
+    sample_durations: Vec<u32>,
+    /// The `AVCDecoderConfigurationRecord` that goes into `avcC`.
+    config: Vec<u8>,
     audio: Option<AudioTrack>,
 }
 
@@ -31,13 +40,15 @@ struct AudioTrack {
 }
 
 impl<W: Write + Seek> Mp4Writer<W> {
-    /// `audio_config` is the AAC `AudioSpecificConfig`; `None` keeps the file
-    /// video-only.
+    /// `config` is the `AVCDecoderConfigurationRecord` from the H.264 encoder,
+    /// and `audio_config` the AAC `AudioSpecificConfig`; `None` on the audio
+    /// side keeps the file video-only.
     pub fn open(
         mut writer: W,
         width: u32,
         height: u32,
         fps: u32,
+        config: Vec<u8>,
         audio_config: Option<Vec<u8>>,
     ) -> io::Result<Self> {
         let ftyp_payload = [
@@ -69,6 +80,9 @@ impl<W: Write + Seek> Mp4Writer<W> {
             mdat_size_position,
             sample_sizes: Vec::new(),
             chunk_offsets: Vec::new(),
+            sync_samples: Vec::new(),
+            sample_durations: Vec::new(),
+            config,
             audio: audio_config.map(|config| AudioTrack {
                 config,
                 sample_sizes: Vec::new(),
@@ -81,12 +95,25 @@ impl<W: Write + Seek> Mp4Writer<W> {
         self.audio.is_some()
     }
 
-    pub fn push_frame(&mut self, frame: &[u8]) -> io::Result<()> {
+    /// The H.264 configuration must be known before the header is written, so
+    /// it is set once the encoder has produced it.
+    pub fn set_config(&mut self, config: Vec<u8>) {
+        self.config = config;
+    }
+
+    /// Writes one H.264 access unit as one sample.
+    /// `duration` is how many timescale units this sample covers.
+    pub fn push_frame(&mut self, frame: &[u8], keyframe: bool, duration: u32) -> io::Result<()> {
         let size = u32::try_from(frame.len())
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "JPEG frame is too large"))?;
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "video frame is too large"))?;
+        self.sample_durations.push(duration.max(1));
         self.chunk_offsets.push(self.writer.stream_position()?);
         self.writer.write_all(frame)?;
         self.sample_sizes.push(size);
+        // `stss` is one-based, like the rest of the sample tables.
+        if keyframe {
+            self.sync_samples.push(self.sample_sizes.len() as u32);
+        }
         Ok(())
     }
 
@@ -126,10 +153,7 @@ impl<W: Write + Seek> Mp4Writer<W> {
 
     fn build_moov(&self) -> Vec<u8> {
         let frame_count = self.sample_sizes.len() as u32;
-        let frame_duration = MOVIE_TIMESCALE / self.fps;
-        // The audio track runs as long as the samples written for it, which is
-        // what keeps A/V in sync when the capture drops frames.
-        let video_duration = frame_count.saturating_mul(frame_duration);
+        let video_duration: u32 = self.sample_durations.iter().copied().sum();
         let audio_samples = self
             .audio
             .as_ref()
@@ -141,7 +165,7 @@ impl<W: Write + Seek> Mp4Writer<W> {
             / u64::from(SAMPLE_RATE)) as u32;
         let duration = video_duration.max(audio_duration);
 
-        let mut tracks = vec![self.build_trak(video_duration, frame_count, frame_duration)];
+        let mut tracks = vec![self.build_trak(video_duration)];
         if let Some(audio) = self.audio.as_ref() {
             tracks.push(audio_trak(audio_duration, &audio.config, audio));
         }
@@ -155,12 +179,12 @@ impl<W: Write + Seek> Mp4Writer<W> {
         make_box(b"moov", &[mvhd, tracks.concat()].concat())
     }
 
-    fn build_trak(&self, duration: u32, frame_count: u32, frame_duration: u32) -> Vec<u8> {
+    fn build_trak(&self, duration: u32) -> Vec<u8> {
         make_box(
             b"trak",
             &[
                 tkhd(1, duration, self.width, self.height, 0),
-                self.mdia(duration, frame_count, frame_duration),
+                self.mdia(duration),
             ]
             .concat(),
         )
@@ -247,15 +271,17 @@ fn dinf() -> Vec<u8> {
     make_box(b"dinf", &dref)
 }
 
-fn stsd(width: u32, height: u32) -> Vec<u8> {
-    let mut payload = Vec::with_capacity(8 + 86);
+fn stsd(width: u32, height: u32, config: &[u8]) -> Vec<u8> {
+    let mut payload = Vec::with_capacity(8 + 86 + config.len() + 8);
     payload.extend(1u32.to_be_bytes());
-    payload.extend(jpeg_sample_entry(width, height));
+    payload.extend(avc1_sample_entry(width, height, config));
     full_box(b"stsd", 0, 0, &payload)
 }
 
-fn jpeg_sample_entry(width: u32, height: u32) -> Vec<u8> {
-    let mut out = Vec::with_capacity(86);
+/// The `avc1` sample entry: a VisualSampleEntry followed by the `avcC` box that
+/// carries the SPS and PPS. Without `avcC` no decoder will touch the file.
+fn avc1_sample_entry(width: u32, height: u32, config: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(86 + config.len() + 8);
     out.extend([0u8; 6]); // reserved
     out.extend(1u16.to_be_bytes()); // data reference index
     out.extend(0u16.to_be_bytes()); // pre_defined
@@ -269,24 +295,25 @@ fn jpeg_sample_entry(width: u32, height: u32) -> Vec<u8> {
     out.extend(1u16.to_be_bytes()); // frame count
     let mut compressor_name = [0u8; 32];
     compressor_name[0] = 4;
-    compressor_name[1..5].copy_from_slice(b"JPEG");
+    compressor_name[1..5].copy_from_slice(b"H264");
     out.extend(compressor_name);
     out.extend(0x0018u16.to_be_bytes()); // depth: 24-bit
     out.extend((-1i16).to_be_bytes()); // pre_defined
-    out
+    out.extend(make_box(b"avcC", config));
+    make_box(b"avc1", &out)
 }
 
 impl<W: Write + Seek> Mp4Writer<W> {
-    fn mdia(&self, duration: u32, frame_count: u32, frame_duration: u32) -> Vec<u8> {
+    fn mdia(&self, duration: u32) -> Vec<u8> {
         let stbl = make_box(
             b"stbl",
             &[
-                stsd(self.width, self.height),
-                stts(frame_count, frame_duration),
+                stsd(self.width, self.height, &self.config),
+                stts(&self.sample_durations),
                 stsc(),
                 stsz(&self.sample_sizes),
                 co64(&self.chunk_offsets),
-                stss(frame_count),
+                stss(&self.sync_samples),
             ]
             .concat(),
         );
@@ -313,7 +340,7 @@ fn audio_trak(duration: u32, config: &[u8], audio: &AudioTrack) -> Vec<u8> {
         b"stbl",
         &[
             audio_stsd(config),
-            stts(count, frame_duration.max(1)),
+            stts(&vec![frame_duration.max(1); count as usize]),
             stsc(),
             stsz(&audio.sample_sizes),
             co64(&audio.chunk_offsets),
@@ -385,11 +412,25 @@ fn descriptor(tag: u8, payload: &[u8]) -> Vec<u8> {
     out
 }
 
-fn stts(sample_count: u32, duration: u32) -> Vec<u8> {
-    let mut payload = Vec::with_capacity(16);
-    payload.extend(1u32.to_be_bytes()); // entry count
-    payload.extend(sample_count.to_be_bytes());
-    payload.extend(duration.to_be_bytes());
+/// The time-to-sample table: `(count, delta)` runs, which is how MP4 keeps a
+/// variable frame rate compact — a steady recording collapses to one entry.
+fn stts(durations: &[u32]) -> Vec<u8> {
+    let mut runs: Vec<(u32, u32)> = Vec::new();
+    for duration in durations {
+        match runs.last_mut() {
+            Some((count, delta)) if *delta == *duration => *count += 1,
+            _ => runs.push((1, *duration)),
+        }
+    }
+    if runs.is_empty() {
+        runs.push((0, 1));
+    }
+    let mut payload = Vec::with_capacity(4 + runs.len() * 8);
+    payload.extend((runs.len() as u32).to_be_bytes());
+    for (count, delta) in runs {
+        payload.extend(count.to_be_bytes());
+        payload.extend(delta.to_be_bytes());
+    }
     full_box(b"stts", 0, 0, &payload)
 }
 
@@ -423,10 +464,19 @@ fn co64(chunk_offsets: &[u64]) -> Vec<u8> {
     full_box(b"co64", 0, 0, &payload)
 }
 
-fn stss(frame_count: u32) -> Vec<u8> {
-    let mut payload = Vec::with_capacity(8 + frame_count as usize * 4);
-    payload.extend(frame_count.to_be_bytes());
-    for sample in 1..=frame_count {
+/// The sync sample table: which samples a player may seek to. H.264 only
+/// allows entry at an IDR picture, so this is the keyframe list, not every
+/// frame. An empty list means "every sample", which is why a broken or
+/// missing set is written as the first sample rather than nothing.
+fn stss(sync_samples: &[u32]) -> Vec<u8> {
+    let entries: Vec<u32> = if sync_samples.is_empty() {
+        vec![1]
+    } else {
+        sync_samples.to_vec()
+    };
+    let mut payload = Vec::with_capacity(4 + entries.len() * 4);
+    payload.extend((entries.len() as u32).to_be_bytes());
+    for sample in entries {
         payload.extend(sample.to_be_bytes());
     }
     full_box(b"stss", 0, 0, &payload)
@@ -467,12 +517,22 @@ mod tests {
     use super::*;
     use std::io::Cursor;
 
+    /// A minimal but structurally valid `avcC` record: version, profile,
+    /// compatibility, level, length size, one SPS, one PPS.
+    fn test_config() -> Vec<u8> {
+        vec![
+            1, 0x4d, 0x40, 0x1f, 0xff, 0xe1, 0x00, 0x02, 0x67, 0x4d, 0x01, 0x00, 0x02, 0x68, 0xee,
+        ]
+    }
+
     #[test]
     fn writes_extended_mdat_and_moov() {
         let mut output = Cursor::new(Vec::new());
-        let mut writer = Mp4Writer::open(&mut output, 640, 480, 30, None).unwrap();
-        writer.push_frame(b"first-jpeg-frame").unwrap();
-        writer.push_frame(b"second-jpeg-frame").unwrap();
+        let mut writer = Mp4Writer::open(&mut output, 640, 480, 30, test_config(), None).unwrap();
+        writer.push_frame(b"first-h264-sample", true, 3000).unwrap();
+        writer
+            .push_frame(b"second-h264-sample", false, 3000)
+            .unwrap();
         writer.finish().unwrap();
 
         let bytes = output.into_inner();
@@ -485,7 +545,7 @@ mod tests {
             u64::from_be_bytes(bytes[mdat_start + 8..mdat_start + 16].try_into().unwrap());
         assert_eq!(
             mdat_size,
-            16 + b"first-jpeg-frame".len() as u64 + b"second-jpeg-frame".len() as u64
+            16 + b"first-h264-sample".len() as u64 + b"second-h264-sample".len() as u64
         );
 
         let moov_offset = mdat_start + mdat_size as usize;
@@ -496,12 +556,25 @@ mod tests {
             !bytes.windows(4).any(|window| window == b"mp4a"),
             "a video-only file has no audio track"
         );
+        // The codec that makes the file playable anywhere.
+        assert!(
+            bytes.windows(4).any(|window| window == b"avc1"),
+            "an avc1 sample entry"
+        );
+        assert!(
+            bytes.windows(4).any(|window| window == b"avcC"),
+            "an avcC configuration"
+        );
+        assert!(
+            !bytes.windows(4).any(|window| window == b"jpeg"),
+            "no Motion-JPEG sample entry"
+        );
     }
 
     #[test]
     fn rejects_empty_video() {
         let mut output = Cursor::new(Vec::new());
-        let writer = Mp4Writer::open(&mut output, 320, 240, 30, None).unwrap();
+        let writer = Mp4Writer::open(&mut output, 320, 240, 30, test_config(), None).unwrap();
         assert!(writer.finish().is_err());
     }
 
@@ -509,10 +582,17 @@ mod tests {
     fn an_audio_track_lands_beside_the_video_track() {
         let mut output = Cursor::new(Vec::new());
         // Two bytes is not a real ASC, but the muxer only has to carry them.
-        let mut writer =
-            Mp4Writer::open(&mut output, 640, 480, 30, Some(vec![0x11, 0x90])).unwrap();
+        let mut writer = Mp4Writer::open(
+            &mut output,
+            640,
+            480,
+            30,
+            test_config(),
+            Some(vec![0x11, 0x90]),
+        )
+        .unwrap();
         assert!(writer.has_audio());
-        writer.push_frame(b"a-video-frame").unwrap();
+        writer.push_frame(b"a-video-frame", true, 3000).unwrap();
         writer.push_audio(b"an-aac-frame").unwrap();
         writer.push_audio(b"another-aac-frame").unwrap();
         writer.finish().unwrap();
@@ -529,10 +609,46 @@ mod tests {
     }
 
     #[test]
+    fn uneven_frame_timing_lands_in_the_time_table() {
+        let mut output = Cursor::new(Vec::new());
+        let mut writer = Mp4Writer::open(&mut output, 320, 240, 30, test_config(), None).unwrap();
+        // Three quick frames, then a stall: the kind of gap a busy machine
+        // produces, and exactly what a fixed 1/fps table would hide.
+        writer.push_frame(b"a", true, 3_000).unwrap();
+        writer.push_frame(b"b", false, 3_000).unwrap();
+        writer.push_frame(b"c", false, 21_000).unwrap();
+        writer.finish().unwrap();
+
+        let bytes = output.into_inner();
+        let position = bytes.windows(4).position(|w| w == b"stts").unwrap();
+        let payload = position + 4;
+        let entries = u32::from_be_bytes(bytes[payload + 4..payload + 8].try_into().unwrap());
+        assert_eq!(entries, 2, "two runs: the quick pair, then the stall");
+
+        let after_stts = bytes.windows(4).position(|w| w == b"stts").unwrap() + 8;
+        // entryCount(4) + [count(4) delta(4)] x 2
+        let first_count =
+            u32::from_be_bytes(bytes[after_stts + 4..after_stts + 8].try_into().unwrap());
+        let first_delta =
+            u32::from_be_bytes(bytes[after_stts + 8..after_stts + 12].try_into().unwrap());
+        let second_count =
+            u32::from_be_bytes(bytes[after_stts + 12..after_stts + 16].try_into().unwrap());
+        let second_delta =
+            u32::from_be_bytes(bytes[after_stts + 16..after_stts + 20].try_into().unwrap());
+        assert_eq!((first_count, first_delta), (2, 3_000));
+        assert_eq!((second_count, second_delta), (1, 21_000));
+
+        // And the movie length follows the real sum, not 3 frames at 1/30.
+        let mvhd = bytes.windows(4).position(|w| w == b"mvhd").unwrap();
+        let duration = u32::from_be_bytes(bytes[mvhd + 4 + 12..mvhd + 4 + 16].try_into().unwrap());
+        assert_eq!(duration, 27_000, "3000 + 3000 + 21000");
+    }
+
+    #[test]
     fn audio_without_an_audio_track_is_a_no_op() {
         let mut output = Cursor::new(Vec::new());
-        let mut writer = Mp4Writer::open(&mut output, 320, 240, 30, None).unwrap();
-        writer.push_frame(b"frame").unwrap();
+        let mut writer = Mp4Writer::open(&mut output, 320, 240, 30, test_config(), None).unwrap();
+        writer.push_frame(b"frame", true, 3000).unwrap();
         writer.push_audio(b"ignored").unwrap();
         writer.finish().unwrap();
         let bytes = output.into_inner();
@@ -543,9 +659,10 @@ mod tests {
     fn frame_rate_changes_the_video_duration() {
         let duration_for = |fps: u32| {
             let mut output = Cursor::new(Vec::new());
-            let mut writer = Mp4Writer::open(&mut output, 16, 16, fps, None).unwrap();
+            let mut writer =
+                Mp4Writer::open(&mut output, 16, 16, fps, test_config(), None).unwrap();
             for _ in 0..fps {
-                writer.push_frame(b"f").unwrap();
+                writer.push_frame(b"f", true, 3000).unwrap();
             }
             writer.finish().unwrap();
             let bytes = output.into_inner();

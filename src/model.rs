@@ -59,7 +59,8 @@ pub struct DiskRecordingSettings {
     pub halo_enabled: bool,
     pub format: DiskFormat,
     pub fps: u32,
-    /// JPEG quality, 40–95.
+    /// Quality target, 40–95. It scales the video bitrate (and the live
+    /// preview's JPEG quality), so higher is bigger and sharper.
     pub quality: u8,
     pub audio_bitrate: u32,
     pub audio: crate::audio::AudioPlan,
